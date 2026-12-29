@@ -163,12 +163,14 @@ Item {
                 color: openPrayer.containsMouse ? "#513980" : "#221f35"
                 border.color: "#665781"
                 Text {
-                    anchors {left:parent.left; leftMargin:9; verticalCenter:parent.verticalCenter}
-                    text: "AZAN  ·  "+azan.schoolName.toUpperCase()
+                    anchors {left:parent.left; leftMargin:9; right:countdown.left; rightMargin:5; verticalCenter:parent.verticalCenter}
+                    elide: Text.ElideRight
+                    text: "AZAN  ·  "+azan.schoolName
                     font.family: "Hack"; font.pixelSize: 11; color: "#c7b8ff"
                 }
                 Text {
                     anchors {right:parent.right;rightMargin:9;verticalCenter:parent.verticalCenter}
+                    id: countdown
                     text: azan.summary+"  ›"
                     color:"#ffda90";font.family:"Hack";font.pixelSize:12
                 }

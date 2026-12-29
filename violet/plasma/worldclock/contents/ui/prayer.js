@@ -33,9 +33,9 @@ var methods = [
     {id:"MUI", name:"Majelis Ulama Indonesia", fajr:20, isha:18.75, maghrib:2, noon:4}
 ]
 var schools = [
-    {name:"Zahiri", factor:1, note:"One shadow length beyond noon’s shadow. Only real solar crossings. No substitute for missing twilight, sunrise or sunset."},
-    {name:"Standard", factor:1, note:"Shafi‘i, Maliki and Hanbali in Azan. One shadow length beyond noon’s shadow. Missing twilight may use a marked half-night estimate."},
-    {name:"Hanafi", factor:2, note:"Two shadow lengths beyond noon’s shadow, so Asr is normally later. Same optional half-night estimates as Standard."}
+    {name:"Zahiri", label:"Zahiri (default)", factor:1, note:"One shadow length beyond noon’s shadow. Only real solar crossings. No substitute for missing twilight, sunrise or sunset."},
+    {name:"Standard", label:"Shafi’i, Hanbali, Maliki", factor:1, note:"One shadow length beyond noon’s shadow. Missing twilight may use a marked half-night estimate."},
+    {name:"Hanafi", label:"Hanafi", factor:2, note:"Two shadow lengths beyond noon’s shadow, so Asr is normally later. Missing twilight may use a marked half-night estimate."}
 ]
 var prayers = ["Fajr","Dhuhr","Asr","Maghrib","Isha"]
 var all = ["Imsak","Fajr","Sunrise","Dhuhr","Asr","Sunset","Maghrib","Isha","Midnight"]

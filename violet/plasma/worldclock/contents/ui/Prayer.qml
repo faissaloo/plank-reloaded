@@ -18,8 +18,8 @@ Rectangle {
     property bool settings: false
     property double now: Date.now()
     property var prefs: ({method:0, estimate:true, full:true, twelve:false, adjust:0, morocco:false, extraStarts:[], alerts:false, locations:{}})
-    property string schoolName: Plasmoid.configuration.madhhab || "Zahiri"
-    readonly property int school: Math.max(0, Sun.schools.map(function(s){return s.name}).indexOf(schoolName))
+    readonly property string schoolName: Sun.schools[school].label
+    readonly property int school: Math.max(0, Sun.schools.map(function(s){return s.name}).indexOf(Plasmoid.configuration.madhhab))
     readonly property var method: Sun.methods[prefs.method]
     readonly property string key: JSON.stringify([city,zone])
     readonly property var coords: prefs.locations[key] || coordinates
@@ -145,7 +145,7 @@ Rectangle {
             }
             Small {
                 text: page.school===0 && page.method.interval ? "Makkah uses a fixed Isha interval. Zahiri leaves it unavailable. Select an angle method for Isha." : page.school===0 ?
-                    "Zahiri · Asr 1×, same as Shafi‘i. No high-latitude substitutions. — means no qualifying solar event." :
+                    "Zahiri · Asr 1×, same as Shafi’i. No high-latitude substitutions. — means no qualifying solar event." :
                     "Asr "+Sun.schools[page.school].factor+"×.  ≈ marks a half-night estimate.  — means unavailable."
             }
             Small {text:page.zone+"   ·   "+page.coords.join(", ");font.pixelSize:11}
@@ -170,19 +170,20 @@ Rectangle {
                 id:form
                 width:options.width-18;spacing:6
                 Label {text:"Madhhab";color:"#d2bdff";font.bold:true}
-                RowLayout {
+                ColumnLayout {
+                    Layout.fillWidth:true
                     Repeater {
                         model:Sun.schools
                         Button {
                             Layout.fillWidth:true
-                            text:modelData.name
+                            text:modelData.label
                             background:Rectangle {color:index===page.school?"#7532db":"#353545";border.color:index===page.school?"#c09aff":"#696a77"}
                             onClicked:Plasmoid.configuration.madhhab=modelData.name
                         }
                     }
                 }
                 Small {text:Sun.schools[page.school].note}
-                Small {text:"Asr uses 1× for Zahiri and Standard (including Shafi‘i), 2× only for Hanafi. High-latitude estimates are a separate app setting."}
+                Small {text:"Asr uses 1× for Zahiri, Shafi’i, Hanbali and Maliki. Only Hanafi uses 2×. High-latitude estimates are a separate app setting."}
                 Flag {
                     text:"Estimate missing twilight at half-night"
                     enabled:page.school!==0

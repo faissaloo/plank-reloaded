@@ -9,7 +9,7 @@ The names below describe this app’s presets. The optional estimation policy is
 | Preset | Additional shadow length at Asr | Missing twilight |
 | --- | --- | --- |
 | Zahiri (default) | 1 × object height, as for Shafi‘i | Leave unavailable. Never estimate. |
-| Standard (Shafi‘i, Maliki, Hanbali) | 1 × object height | Optional half-night estimate |
+| Shafi’i, Hanbali, Maliki | 1 × object height | Optional half-night estimate |
 | Hanafi | 2 × object height | Optional half-night estimate |
 
 The additional length is measured beyond the noon shadow. Select the angle method separately. MWL defaults to 18° for Fajr and 17° for Isha. The Makkah preset supplies a fixed 90-minute Isha interval, so Zahiri leaves Isha unavailable with that preset. Use an angle method for a solar Isha time. The calculation uses a sea-level apparent horizon of −0.833°. Coordinates and weather affect accuracy. Seconds are shown to avoid rounding across minute boundaries and do not imply observational precision.
