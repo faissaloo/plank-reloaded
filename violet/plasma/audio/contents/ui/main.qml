@@ -1,4 +1,5 @@
 import QtQuick 2.15
+import QtQuick.Window 2.15
 import QtQml 2.15 as Q
 import QtQuick.Layouts 1.15
 import QtQuick.Controls 2.15 as C
@@ -11,6 +12,11 @@ Item {
     Plasmoid.backgroundHints:Core.Types.NoBackground
     Plasmoid.preferredRepresentation:Plasmoid.fullRepresentation
     property var info:({pending:"",volume:0})
+    readonly property bool wired:info.route==="wired"
+    readonly property string fallbackName:{
+        var choice=(info.outputs||[]).find(function(o){return o.id===info.fallback})
+        return choice && choice.kind!=="Speaker"?choice.label:"Speakers"
+    }
     property string warning:""
     readonly property bool phones:info.route==="phones"
     readonly property bool busy:!!info.pending
@@ -45,12 +51,81 @@ Item {
             Rectangle {x:1;y:2;width:1;height:parent.height-3;color:"#777589"}
         }
     }
+    Window {
+        id:settings
+        title:"Violet Audio · Settings"
+        color:"#343341"
+        width:470;height:532;minimumWidth:420;minimumHeight:520
+        property string selectedOutput:root.info.output||""
+        component Picker:C.ComboBox {
+            id:picker
+            property string setting
+            property string selected
+            Layout.fillWidth:true;implicitHeight:32
+            textRole:"label"
+            currentIndex:(model||[]).map(function(o){return o.id}).indexOf(selected)
+            displayText:currentIndex<0?"Unavailable":currentText
+            enabled:!root.busy && count>0
+            onActivated:root.send(setting,model[index].id)
+            contentItem:TextInput {
+                text:picker.displayText;verticalAlignment:Text.AlignVCenter
+                leftPadding:8;rightPadding:26;color:"#95f2c8";font.family:"Hack";font.pixelSize:12
+                enabled:false;readOnly:true;clip:true;autoScroll:false
+            }
+            indicator:Label {text:"▼";anchors.right:parent.right;anchors.rightMargin:9;anchors.verticalCenter:parent.verticalCenter}
+            background:Rectangle {color:"#10101a";border.color:picker.activeFocus?"#ac92db":"#858297"}
+        }
+        component Heading:Label {font.bold:true;color:"#ffcd71"}
+        ColumnLayout {
+            anchors.fill:parent;anchors.margins:14;spacing:6
+            Heading {text:"Playback output"}
+            Picker {
+                setting:"output";selected:settings.selectedOutput
+                model:(root.info.outputs||[]).filter(function(o){return o.available})
+            }
+            Heading {text:"Recording input"}
+            Picker {setting:"source";selected:root.info.source||"";model:root.info.sources||[]}
+            Heading {text:"Paired Bluetooth headphones"}
+            Picker {setting:"address";selected:root.info.address||"";model:root.info.paired||[]}
+            Heading {text:"Wired headphones"}
+            Picker {
+                setting:"wired";selected:root.info.wired||"auto"
+                model:[{id:"auto",label:"Detect headphone jacks automatically"},{id:"off",label:"Ignore wired headphones"}].concat(
+                    (root.info.outputs||[]).filter(function(o){return !o.bluetooth && o.id!==root.info.fallback && o.kind!=="HDMI"}))
+            }
+            Heading {text:"Fallback output"}
+            Picker {
+                setting:"fallback";selected:root.info.fallback||""
+                model:(root.info.outputs||[]).filter(function(o){return !o.bluetooth && o.kind!=="Headphones" && o.kind!=="Headset" && o.id!==root.info.wired && (o.available || o.id===root.info.fallback)})
+            }
+            Heading {text:"When headphones disconnect or lose power"}
+            Picker {
+                setting:"policy";selected:root.info.policy||"quiet"
+                model:[{id:"quiet",label:"Set fallback to 0% (default)"},{id:"pause",label:"Pause media and set fallback to 0%"},{id:"system",label:"Use system volume · may play aloud"}]
+            }
+            C.CheckBox {
+                text:"Switch back when Bluetooth reconnects"
+                checked:!!root.info.autoReturn
+                onToggled:root.send("return",checked?"true":"false")
+                contentItem:Label {
+                    leftPadding:parent.indicator.width+7
+                    verticalAlignment:Text.AlignVCenter;text:parent.text
+                }
+            }
+            Label {
+                Layout.fillWidth:true;Layout.fillHeight:true;wrapMode:Text.WordWrap
+                text:root.warning || "Changes apply immediately. Shared wired jacks use the system’s unplug event. Pause applies to MPRIS players."
+                font.pixelSize:11;color:root.warning?"#ffadad":"#cecadd"
+            }
+            Key {text:"Done";onClicked:settings.close()}
+        }
+    }
     Plasmoid.fullRepresentation:Rectangle {
         implicitWidth:416;implicitHeight:160
         Layout.minimumWidth:384;Layout.minimumHeight:152
         color:"#343341";border.color:"#858297"
         ColumnLayout {
-            anchors.fill:parent;anchors.margins:9;spacing:5
+            anchors.fill:parent;anchors.margins:7;spacing:4
             RowLayout {
                 Label {text:"V I O L E T   /   A U D I O";color:"#d5beff";font.bold:true;font.pixelSize:10}
                 Rectangle {Layout.fillWidth:true;height:1;color:"#9683c1"}
@@ -58,6 +133,12 @@ Item {
                     text:root.busy?root.info.pending==="connect"?"CONNECTING":"DISCONNECTING":
                         root.info.connected?"BT  ·  LINKED":"BT  ·  OFFLINE"
                     color:root.info.connected?"#95f2c8":"#c4bed4";font.pixelSize:11
+                }
+                Key {
+                    text:"⚙";Layout.fillWidth:false;Layout.preferredWidth:34;implicitHeight:21
+                    contentItem:Label {text:"⚙";font.family:"DejaVu Sans";font.pixelSize:15;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
+                    Accessible.name:"Audio settings"
+                    onClicked:{root.send("sync");settings.show();settings.raise();settings.requestActivate()}
                 }
             }
             Rectangle {
@@ -67,7 +148,7 @@ Item {
                     RowLayout {
                         Label {
                             Layout.fillWidth:true;font.bold:true;font.pixelSize:14;color:"#ffcd71"
-                            text:root.phones?root.info.name:root.info.route==="speakers"?"Built-in speakers":root.info.current||"Audio"
+                            text:root.phones?root.info.name:root.wired?"Wired headphones":root.info.route==="speakers"?root.fallbackName:root.info.current||"Audio"
                         }
                         Label {
                             text:root.phones?(root.info.codec||"").toUpperCase():root.info.connected?root.info.name:""
@@ -80,8 +161,8 @@ Item {
                     }
                     Label {
                         Layout.fillWidth:true;font.pixelSize:11;color:root.warning?"#ffa29e":"#ccc4dc"
-                        text:root.warning || (root.busy?"Switching audio…":root.phones && root.info.speakers?
-                            "Speaker fallback  ·  0%":root.info.route==="speakers" && !root.info.volume?
+                        text:root.warning || (root.busy?"Switching audio…":(root.phones||root.wired)?
+                            (root.info.policy==="system"?"Fallback  ·  system volume":root.info.policy==="pause"?"Fallback  ·  pause + 0%":"Fallback  ·  0%"):root.info.route==="speakers" && !root.info.volume?
                             "Raise volume to listen on speakers":root.info.connected?"Bluetooth connected":"Select headphones to reconnect")
                         MouseArea {anchors.fill:parent;onClicked:root.send("sync")}
                     }
@@ -89,8 +170,8 @@ Item {
             }
             RowLayout {
                 spacing:5
-                Key {text:"Headphones";lit:root.phones;onClicked:root.send("phones")}
-                Key {text:"Speakers";enabled:!root.busy && !!root.info.speakers;lit:root.info.route==="speakers";onClicked:root.send("speakers")}
+                Key {text:root.wired?"Bluetooth":"Headphones";lit:root.phones;onClicked:root.send("phones")}
+                Key {text:root.fallbackName;enabled:!root.busy && !!root.info.speakers;lit:root.info.route==="speakers";onClicked:root.send("speakers")}
                 Key {
                     text:root.info.connected?"Disconnect":"Connect"
                     onClicked:root.send(root.info.connected?"disconnect":"phones")

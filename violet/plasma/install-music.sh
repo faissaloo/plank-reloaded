@@ -12,6 +12,7 @@ g++ -std=c++17 -shared -fPIC -I"$tmp" -I"$inc" -I"$inc/QtCore" -I"$inc/QtDBus" -
 mkdir -p "$pkg" "$out/dbus-1/services"
 cp -R music/. "$pkg/"
 install -m 755 "$tmp/libvioletbridge.so" "$pkg/contents/ui/Bridge/"
+install -m 644 recordings.py artwork.py "$pkg/"
 install -m 755 stereo.py "$pkg/"
 cat >"$out/dbus-1/services/org.mpris.MediaPlayer2.VioletStereo.service" <<SERVICE
 [D-BUS Service]

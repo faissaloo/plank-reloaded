@@ -88,3 +88,38 @@ with tempfile.TemporaryDirectory() as temp:
     player.advance(True)
     assert player.status == "Stopped"
     print("Shuffle exhausts the library with repeat disabled")
+
+    import shutil
+    import recordings
+    folder = Path(temp, "Another folder")
+    folder.mkdir()
+    original, copy = folder/"title.wav", folder/"copy.wav"
+    shutil.copy2(Path(temp, "one.wav"), original)
+    shutil.copy2(original, copy)
+    cover = folder/"Cover.jpg"
+    cover.touch()
+    recordings.DUPLICATES.write_text(json.dumps({
+        str(copy): [recordings.signature(copy), str(original), recordings.signature(original)]}))
+    player.Command("folder", folder.as_uri())
+    wait(lambda: not player.scanning)
+    assert len(player.tracks) == 1 and player.current["cover"] == cover.as_uri()
+    player.Command("showCopies", "")
+    wait(lambda: not player.scanning)
+    assert len(player.tracks) == 2
+    player.Command("queue", "0")
+    player.Command("showCopies", "")
+    wait(lambda: not player.scanning)
+    assert player.queue == [0] and player.current["path"] == str(original)
+    player.Command("layout", "Album")
+    player.Command("art", "")
+    saved = json.loads(player.config.read_text())
+    assert saved["layout"] == "Album" and not saved["art"] and saved["folder"] == str(folder)
+    original.unlink()
+    player.Command("refresh", "")
+    wait(lambda: not player.scanning)
+    assert player.current["path"] == str(copy)
+    player.default_folder = temp
+    player.Command("defaultFolder", "")
+    wait(lambda: not player.scanning)
+    assert len(player.tracks) == 4
+    print("Folders, local art, saved layout, duplicate visibility and queue remapping passed")

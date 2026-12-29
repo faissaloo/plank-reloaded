@@ -1,4 +1,5 @@
 import QtQuick 2.15
+import QtQuick.Window 2.15
 import QtQml 2.15 as Q
 import QtQuick.Layouts 1.15
 import QtQuick.Controls 2.15 as C
@@ -102,7 +103,32 @@ Item {
         Layout.minimumWidth:390;Layout.minimumHeight:358
         color:"#343341";border.color:"#858297"
         property int tab:0
-        property bool remaining:false
+        readonly property bool remaining:!!root.state.remaining
+        readonly property bool compact:root.state.layout==="Compact"
+        readonly property bool albumView:root.state.layout==="Album"
+        component Counter:Readout {
+            color:root.lcd;font.pixelSize:deck.compact?21:deck.albumView?23:29
+            text:(deck.remaining?"−":"")+root.time(deck.remaining?root.state.duration-root.position:root.position)
+            MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:root.send("remaining")}
+        }
+        component Meter:Row {
+            id:meter
+            property bool compact:false
+            spacing:1
+            Repeater {
+                model:32
+                Item {
+                    width:meter.compact?1.5:3;height:meter.compact?12:23
+                    Rectangle {
+                        anchors.bottom:parent.bottom;width:parent.width
+                        height:root.playing?Math.max(2,Math.min(parent.height,(root.bands[index]||0)*parent.height/62)):2
+                        color:height>parent.height*.84?root.amber:index%4===0?"#bc96ff":"#8663cb"
+                        Behavior on height {NumberAnimation {duration:75}}
+                    }
+                }
+            }
+        }
+
         readonly property var rows:{
             if(tab===1) return root.state.queue
             var needle=search.text.trim().toLowerCase(), ids=[]
@@ -116,6 +142,68 @@ Item {
             tab=0
             search.clear()
             Qt.callLater(function(){ list.positionViewAtIndex(root.state.index,ListView.Center) })
+        }
+        Window {
+            id:preferences
+            title:"Violet Stereo · Settings"
+            color:"#343341";width:448;height:426;minimumWidth:410;minimumHeight:420
+            ColumnLayout {
+                anchors.fill:parent;anchors.margins:14;spacing:7
+                Readout {text:"PLAYER LAYOUT";font.bold:true;color:root.amber}
+                RowLayout {
+                    spacing:3
+                    Repeater {
+                        model:["Classic","Compact","Album"]
+                        Key {label:modelData;lit:root.state.layout===modelData;onClicked:root.send("layout",modelData)}
+                    }
+                }
+                Readout {
+                    Layout.fillWidth:true;color:"#d9cfe9"
+                    text:deck.compact?"Smaller display with more space for tracks":deck.albumView?
+                        "Large sleeve with track details and time":"Digital clock, analyser and track details"
+                }
+                RowLayout {
+                    Key {label:"Album art";lit:!!root.state.art;onClicked:root.send("art")}
+                    Key {label:"Spectrum";lit:!!root.state.spectrum;onClicked:root.send("spectrum")}
+                }
+                RowLayout {
+                    Key {label:"Single-line tracks";lit:!!root.state.dense;onClicked:root.send("dense")}
+                    Key {label:"Remaining time";lit:deck.remaining;onClicked:root.send("remaining")}
+                }
+                Rectangle {Layout.fillWidth:true;height:1;color:"#8e7baa"}
+                Readout {text:"MUSIC FOLDER";font.bold:true;color:root.amber}
+                Rectangle {
+                    Layout.fillWidth:true;implicitHeight:30;color:root.ink;border.color:"#777488"
+                    Readout {
+                        anchors.fill:parent;anchors.margins:6;elide:Text.ElideMiddle;color:root.lcd
+                        text:root.state.folder||""
+                    }
+                    MouseArea {
+                        anchors.fill:parent;hoverEnabled:true
+                        C.ToolTip.visible:containsMouse;C.ToolTip.text:root.state.folder||""
+                    }
+                }
+                RowLayout {
+                    Key {label:"Choose folder…";onClicked:chooser.open()}
+                    Key {label:"Use default";hint:root.state.defaultFolder||"";onClicked:root.send("defaultFolder")}
+                }
+                Readout {
+                    Layout.fillWidth:true
+                    text:root.state.scanning?"Scanning…":root.warning || (root.state.showCopies?"Showing all copies":
+                         (root.state.hiddenCopies||0)+" copies hidden  ·  FLAC preferred")
+                    color:root.amber
+                }
+                RowLayout {
+                    Key {label:root.state.showCopies?"Hide duplicates":"Show all copies";onClicked:root.send("showCopies")}
+                    Key {label:"Check duplicates";hint:"Compare matching audio without deleting files";onClicked:root.send("compare")}
+                }
+                Readout {
+                    text:"Scans subfolders. Duplicate checks keep every file."
+                    color:"#c8bce1";Layout.fillWidth:true
+                }
+                Item {Layout.fillHeight:true}
+                Key {label:"Done";onClicked:preferences.close()}
+            }
         }
         D.FileDialog {
             id:chooser;title:"Choose a music folder";selectFolder:true
@@ -142,55 +230,70 @@ Item {
                 }
             }
             Rectangle {
-                Layout.fillWidth:true;implicitHeight:76;color:root.ink;border.color:"#757185"
+                id:display
+                Layout.fillWidth:true
+                implicitHeight:deck.compact?51:deck.albumView && deck.tab!==2?Math.min(146,Math.max(106,deck.height-260)):76
+                color:root.ink;border.color:"#757185"
+                readonly property bool large:deck.albumView && deck.tab!==2
                 RowLayout {
-                    anchors.fill:parent;anchors.margins:7;spacing:10
-                    ColumnLayout {
-                        Layout.preferredWidth:125;spacing:0
+                    anchors.fill:parent;anchors.margins:6;spacing:9
+                    Rectangle {
+                        visible:!!root.state.art && (!!root.track.cover || display.large)
+                        Layout.preferredWidth:parent.height;Layout.preferredHeight:parent.height
+                        color:"#252039";border.color:"#73628c"
                         Readout {
-                            color:root.lcd;font.pixelSize:29
-                            text:(deck.remaining?"−":"")+root.time(deck.remaining?root.state.duration-root.position:root.position)
-                            MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:deck.remaining=!deck.remaining}
+                            anchors.centerIn:parent;color:"#c4ace9";font.pixelSize:parent.height*.29
+                            visible:cover.status!==Image.Ready
+                            text:(root.track.artist||"♪").slice(0,2).toUpperCase()
                         }
-                        Row {
-                            spacing:1
-                            Repeater {
-                                model:32
-                                Item {
-                                    width:3;height:23
-                                    Rectangle {
-                                        anchors.bottom:parent.bottom;width:3
-                                        height:root.playing?Math.max(2,Math.min(23,(root.bands[index]||0)*0.37)):2
-                                        color:height>19?root.amber:index%4===0?"#bc96ff":"#8663cb"
-                                        Behavior on height {NumberAnimation {duration:75}}
-                                    }
-                                }
-                            }
+                        Image {
+                            id:cover;anchors.fill:parent;anchors.margins:1
+                            source:parent.visible && root.track.cover?root.track.cover:""
+                            asynchronous:true;sourceSize.width:384;sourceSize.height:384
+                            fillMode:Image.PreserveAspectFit
                         }
                     }
                     ColumnLayout {
-                        Layout.fillWidth:true;spacing:2
+                        visible:!display.large
+                        Layout.preferredWidth:deck.compact?90:126;Layout.maximumWidth:deck.compact?90:126;spacing:0
+                        Counter {}
+                        Meter {visible:!!root.state.spectrum;compact:deck.compact}
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth:true;Layout.minimumWidth:0;spacing:display.large?4:2
                         Readout {
-                            Layout.fillWidth:true;color:root.amber;font.bold:true;font.pixelSize:13
+                            Layout.fillWidth:true;Layout.minimumWidth:0;color:root.amber;font.bold:true
+                            font.pixelSize:display.large?16:13
                             text:root.warning || root.track.title || (root.state.scanning?"Scanning…":"Choose a music folder")
                         }
                         Readout {
-                            Layout.fillWidth:true;color:"#c8bce1"
-                            text:[root.track.artist,root.track.album].filter(Boolean).join("  /  ") || root.state.folder || ""
+                            Layout.fillWidth:true;Layout.minimumWidth:0;color:"#c8bce1"
+                            text:display.large?root.track.artist||"":([root.track.artist,root.track.album].filter(Boolean).join("  /  ") || root.state.folder || "")
                         }
                         Readout {
-                            Layout.fillWidth:true;color:root.lcd
-                            text:root.state.status.toUpperCase()+"   "+(root.track.format||"")+"   "+root.time(root.state.duration)+
+                            visible:display.large;Layout.fillWidth:true;Layout.minimumWidth:0
+                            color:"#c8bce1";text:root.track.album||""
+                        }
+                        RowLayout {
+                            visible:display.large;spacing:4
+                            Counter {}
+                            Meter {visible:!!root.state.spectrum;compact:true}
+                        }
+                        Readout {
+                            visible:!deck.compact;Layout.fillWidth:true;Layout.minimumWidth:0;color:root.lcd
+                            text:root.state.status.toUpperCase()+"  "+(root.track.format||"")+"  "+root.time(root.state.duration)+
                                  (root.state.a>=0?"   ↻ "+root.time(root.state.a)+(root.state.b>=0?"–"+root.time(root.state.b):""):"")
                         }
+                        MouseArea {
+                            parent:display;anchors.fill:parent;anchors.leftMargin:display.width-metadata.width-6
+                            anchors.bottomMargin:display.large?58:0
+                            cursorShape:Qt.PointingHandCursor;hoverEnabled:true
+                            C.ToolTip.visible:containsMouse;C.ToolTip.delay:500
+                            C.ToolTip.text:root.warning || [root.track.title, root.track.artist, root.track.album].filter(Boolean).join("\n")
+                            onClicked:if(root.warning)root.send("sync");else deck.locate()
+                        }
+                        id:metadata
                     }
-                }
-                MouseArea {
-                    anchors.fill:parent;anchors.leftMargin:145;cursorShape:Qt.PointingHandCursor
-                    hoverEnabled:true
-                    C.ToolTip.visible:containsMouse;C.ToolTip.delay:500
-                    C.ToolTip.text:root.warning || [root.track.title, root.track.artist, root.track.album].filter(Boolean).join("\n")
-                    onClicked:if(root.warning)root.send("sync");else deck.locate()
                 }
             }
             Fader {
@@ -242,10 +345,10 @@ Item {
                 Key {Layout.preferredWidth:76;label:"QUEUE  "+root.state.queue.length;lit:deck.tab===1;onClicked:deck.tab=1}
                 Key {label:"EQ";lit:deck.tab===2;hint:"10-band equalizer";onClicked:deck.tab=2}
                 Key {label:"↻";size:16;hint:"Rescan folder";onClicked:root.send("refresh")}
-                Key {label:"OPEN";hint:"Choose music folder";onClicked:chooser.open()}
+                Key {label:"⚙";size:17;lit:preferences.visible;hint:"Stereo settings";onClicked:{preferences.show();preferences.raise();preferences.requestActivate()}}
             }
             ColumnLayout {
-                visible:deck.tab!==2;Layout.fillWidth:true;Layout.fillHeight:true;spacing:3
+                visible:deck.tab<2;Layout.fillWidth:true;Layout.fillHeight:true;spacing:3
                 RowLayout {
                     visible:deck.tab===0
                     C.TextField {
@@ -303,10 +406,10 @@ Item {
                         id:list;anchors.fill:parent;clip:true;model:deck.rows
                         C.ScrollBar.vertical:C.ScrollBar {}
                         delegate:Rectangle {
-                            width:list.width-16;height:34
+                            width:list.width-16;height:root.state.dense?24:34
                             property var song:root.library[modelData]||{}
                             color:modelData===root.state.index?"#443064":rowHit.containsMouse?"#34334b":index%2?"#1b1a29":root.ink
-                            readonly property string details:[song.artist,song.album].filter(Boolean).join("  /  ")
+                            readonly property string details:root.state.dense?"":[song.artist,song.album].filter(Boolean).join("  /  ")
                             Readout {
                                 anchors {left:parent.left;leftMargin:6;right:parent.right;rightMargin:70;verticalCenter:parent.verticalCenter;verticalCenterOffset:details?-7:0}
                                 color:modelData===root.state.index?root.amber:root.lcd

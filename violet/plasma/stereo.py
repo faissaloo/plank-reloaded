@@ -12,6 +12,8 @@ import dbus.service as service
 from dbus.mainloop.glib import DBusGMainLoop
 import gi
 import mutagen
+import recordings
+import artwork
 from mutagen.id3 import ID3
 
 gi.require_version("Gst", "1.0")
@@ -33,13 +35,15 @@ PRESETS = {
 }
 
 
-def scan(folder):
+def scan(folder, include_copies=False, compare=False):
     tracks = []
+    covers = {}
     for file in sorted(folder.rglob("*")):
         if file.suffix[1:].lower() not in EXTENSIONS or not file.is_file():
             continue
         title, artist, album = file.stem, "", ""
         duration = 0
+        cover = ""
         try:
             audio = mutagen.File(file, easy=True)
             duration = round(audio.info.length * 1000)
@@ -52,11 +56,17 @@ def scan(folder):
                 title = str(audio.get("title", [title])[0]) or title
                 artist = str(audio.get("artist", [""])[0])
                 album = str(audio.get("album", [""])[0])
+            key = file.parent, album
+            if not covers.get(key):
+                covers[key] = artwork.cover(file, audio, album)
+            cover = covers[key]
         except (OSError, mutagen.MutagenError, ValueError, AttributeError, IndexError):
             pass
         tracks.append(dict(title=title, artist=artist, album=album, duration=duration,
-                           format=file.suffix[1:].upper(), path=str(file)))
-    return tracks
+                           format=file.suffix[1:].upper(), path=str(file), cover=cover))
+    if compare:
+        recordings.index(tracks)
+    return tracks if include_copies else recordings.collapse_copies(tracks)
 
 
 class Stereo(service.Object):
@@ -64,7 +74,9 @@ class Stereo(service.Object):
         super().__init__(bus, PATH)
         self.config = Path(GLib.get_user_config_dir()) / "violet-stereo.json"
         location = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC)
-        self.prefs = dict(folder=location or str(Path.home()/"Music"), shuffle=True,
+        self.default_folder = location or str(Path.home()/"Music")
+        self.prefs = dict(folder=self.default_folder, showCopies=False, shuffle=True,
+                          layout="Classic", art=True, spectrum=True, dense=False, remaining=False,
                           repeat="None", volume=65, mute=False, balance=0, eq=True,
                           preset="Flat", gains=PRESETS["Flat"][:])
         try:
@@ -106,15 +118,16 @@ class Stereo(service.Object):
         for i, gain in enumerate(p["gains"]):
             self.equalizer.set_property("band%d" % i, gain if p["eq"] else 0)
 
-    def rescan(self, folder):
+    def rescan(self, folder, compare=False):
         if self.scanning:
             return
         self.scanning = True
+        show_copies = self.prefs["showCopies"]
 
         def work():
             try:
-                tracks = scan(folder)
-            except OSError:
+                tracks = scan(folder, show_copies, compare)
+            except (OSError, ImportError, ValueError):
                 tracks = []
             GLib.idle_add(self.loaded, folder, tracks)
         threading.Thread(target=work, daemon=True).start()
@@ -125,7 +138,8 @@ class Stereo(service.Object):
             self.notice = "No audio found · choose another folder"
         else:
             old = self.current.get("path")
-            ids = {t["path"]: i for i, t in enumerate(tracks)}
+            ids = {path: i for i, t in enumerate(tracks)
+                   for path in [t["path"], *t.get("copies", [])]}
             self.queue = [ids[self.tracks[i]["path"]] for i in self.queue
                           if self.tracks[i]["path"] in ids]
             self.history.clear()
@@ -250,7 +264,9 @@ class Stereo(service.Object):
     def publish(self):
         self.emit("state", dict(self.prefs, index=self.index, status=self.status, pos=self.pos,
                                 duration=self.duration, queue=self.queue, a=self.a, b=self.b,
-                                presets=list(PRESETS), notice=self.notice, scanning=self.scanning))
+                                presets=list(PRESETS), notice=self.notice, scanning=self.scanning,
+                                hiddenCopies=sum(len(t.get("copies", [])) for t in self.tracks),
+                                defaultFolder=self.default_folder))
         props = self.properties(PLAYER)
         changes = {k: v for k, v in props.items() if k != "Position" and self.last_props.get(k) != v}
         if changes:
@@ -262,12 +278,22 @@ class Stereo(service.Object):
         p = self.prefs
         if action == "sync":
             self.emit("library", self.tracks)
+        elif action == "layout" and value in ("Classic", "Compact", "Album"):
+            p["layout"] = str(value)
+            self.save()
+        elif action in ("art", "spectrum", "dense", "remaining"):
+            p[action] = not p[action]
+            self.save()
         elif action == "folder":
             url = urlsplit(value)
             if url.scheme == "file" and not url.netloc:
                 self.rescan(Path(unquote(url.path)))
-        elif action == "refresh":
-            self.rescan(Path(p["folder"]))
+        elif action == "defaultFolder":
+            self.rescan(Path(self.default_folder))
+        elif action in ("refresh", "showCopies", "compare") and not self.scanning:
+            if action == "showCopies":
+                p["showCopies"] = not p["showCopies"]
+            self.rescan(Path(p["folder"]), action == "compare")
         elif action in ("mute", "shuffle", "eq"):
             p[action] = not p[action]
             if action == "shuffle":
