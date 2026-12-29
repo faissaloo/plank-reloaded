@@ -22,9 +22,13 @@ pub enum Request {
 pub struct Settings {
     pub color: [u8; 3],
     pub thickness: u32,
-    pub removal: Effect,
+    #[serde(deserialize_with = "choices")]
+    pub removal: Vec<Effect>,
+    pub random_launch: bool,
+    pub random_removal: bool,
     pub intensity: u32,
-    pub launch: Style,
+    #[serde(deserialize_with = "choices")]
+    pub launch: Vec<Style>,
     pub reflection: u32,
     pub size: u32,
     pub zoom: u32,
@@ -38,9 +42,11 @@ impl Default for Settings {
         Self {
             color: [66, 67, 76],
             thickness: 14,
-            removal: Effect::Puff,
+            removal: vec![Effect::Puff],
+            random_launch: false,
+            random_removal: false,
             intensity: 50,
-            launch: Style::Bounce,
+            launch: vec![Style::Bounce],
             reflection: 27,
             size: 86,
             zoom: 40,
@@ -50,6 +56,21 @@ impl Default for Settings {
             order: None,
         }
     }
+}
+// Accept preferences saved by the single-choice editor.
+fn choices<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<T>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Selection<T> {
+        List(Vec<T>),
+        One(T),
+    }
+    Ok(match Selection::deserialize(d)? {
+        Selection::List(v) => v,
+        Selection::One(v) => vec![v],
+    })
 }
 fn config() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
@@ -68,77 +89,16 @@ pub enum Action {
     Minimize,
     Close,
     Preferences,
-    Slide(Slider),
-    ResetAppearance,
-    AutoHide,
-    Motion,
-    Running,
     Apps(usize),
     Downloads,
     Reveal(usize),
     Browse(usize),
     Page(usize),
     Back,
-    Effects,
-    LaunchMenu,
-    SetStyle(Style),
-    Replay,
-    Choose(Effect),
     Minimized,
     Add(usize),
     Quit,
     Cancel,
-}
-#[derive(Clone, Copy)]
-pub enum Slider {
-    Intensity,
-    Size,
-    Zoom,
-    Thickness,
-    Reflection,
-    Red,
-    Green,
-    Blue,
-}
-const TRACK: i32 = 131;
-const END: i32 = MENU - 17;
-impl Slider {
-    fn range(self) -> (u32, u32) {
-        match self {
-            Self::Size => (32, 120),
-            Self::Zoom => (0, 80),
-            Self::Thickness => (3, 30),
-            Self::Reflection | Self::Intensity => (0, 100),
-            _ => (0, 255),
-        }
-    }
-    fn value(self, p: &Settings) -> u32 {
-        match self {
-            Self::Intensity => p.intensity,
-            Self::Size => p.size,
-            Self::Zoom => p.zoom,
-            Self::Thickness => p.thickness,
-            Self::Reflection => p.reflection,
-            Self::Red => p.color[0].into(),
-            Self::Green => p.color[1].into(),
-            Self::Blue => p.color[2].into(),
-        }
-    }
-    fn set(self, p: &mut Settings, x: i32) {
-        let (lo, hi) = self.range();
-        let t = ((x - TRACK) as f32 / (END - TRACK) as f32).clamp(0., 1.);
-        let v = lo + (t * (hi - lo) as f32).round() as u32;
-        match self {
-            Self::Intensity => p.intensity = v,
-            Self::Size => p.size = v,
-            Self::Zoom => p.zoom = v,
-            Self::Thickness => p.thickness = v,
-            Self::Reflection => p.reflection = v,
-            Self::Red => p.color[0] = v as u8,
-            Self::Green => p.color[1] = v as u8,
-            Self::Blue => p.color[2] = v as u8,
-        }
-    }
 }
 pub struct Menu {
     pub x: i32,
@@ -176,16 +136,11 @@ pub struct Departure {
     pub y: f32,
     pub size: f32,
     pub start: Instant,
-    pub effect: Effect,
+    pub mask: i32,
 }
 impl Departure {
     pub fn progress(&self) -> f32 {
-        let duration = match self.effect {
-            Effect::Puff => 0.56,
-            Effect::Glitch => 0.62,
-            Effect::Explosion => 0.78,
-            _ => 0.88,
-        };
+        let duration = if self.mask == 1 { 0.56 } else { 0.88 };
         (self.start.elapsed().as_secs_f32() / duration).min(1.)
     }
 }
@@ -208,22 +163,88 @@ impl Style {
         } else {
             PI * amount * arc
         };
-        let spring = (t * TAU * 2.5).sin() * arc * amount;
+        // Damped elastic response to a downward impulse.
+        let spring = -(t * TAU * 3.15).sin() * (-3.5 * t).exp() * (1. - t) * amount * 1.38;
         match self {
             Self::Bounce => [-0.52 * arc * amount, -0.15 * arc * amount, 0., 0.],
             Self::Backflip => [0., -turn, 0., 0.],
             Self::Spin => [turn, 0., 0., 0.],
             Self::Tumble => [turn, -turn, 0., turn * 0.5 * arc],
-            Self::Jelly => [spring * 0.2, 0., spring, 0.],
+            Self::Jelly => [0., 0., spring, 0.],
         }
     }
 }
+// Evaluate each ballistic flight analytically in logical pixels. Energy
+// lost on impact shortens the next flight as well as lowering its apex.
+fn trajectory(mut time: f32, intensity: f32) -> f32 {
+    const GRAVITY: f32 = 960.;
+    const RESTITUTION: f32 = 0.52;
+    let mut speed = (2. * GRAVITY * 68. * intensity).sqrt();
+    while speed > 10. {
+        let duration = 2. * speed / GRAVITY;
+        if time < duration {
+            return (speed * time - 0.5 * GRAVITY * time * time).max(0.);
+        }
+        time -= duration;
+        speed *= RESTITUTION;
+    }
+    0.
+}
+fn launch_pose(styles: &[Style], time: f32, amount: f32) -> (f32, [f32; 4]) {
+    let height = if styles.contains(&Style::Bounce) {
+        trajectory(time, amount)
+    } else {
+        0.
+    };
+    let mut pose = [0.; 4];
+    for style in styles {
+        let phase = if *style == Style::Bounce {
+            (time / 0.65).min(1.)
+        } else {
+            (time / 1.02).min(1.)
+        };
+        for (dst, value) in pose.iter_mut().zip(style.pose(phase, amount)) {
+            *dst += value
+        }
+    }
+    (height, pose)
+}
+// Draw once per event. Retrying the empty set gives every nonempty mix
+// equal probability without favouring the first checked effect.
+fn mix<T: Copy>(choices: &[T], randomize: bool) -> Vec<T> {
+    if !randomize || choices.len() < 2 {
+        return choices.to_vec();
+    }
+    loop {
+        let selected: Vec<_> = choices
+            .iter()
+            .copied()
+            .filter(|_| fastrand::bool())
+            .collect();
+        if !selected.is_empty() {
+            return selected;
+        }
+    }
+}
+
 pub struct Launch {
+    styles: Vec<Style>,
     pub id: String,
     pub start: Instant,
-    pub count: usize,
 }
 impl Dock {
+    pub fn configure(&mut self, mut prefs: Settings, preview: &str) {
+        prefs.order = self.prefs.order.take();
+        self.prefs = prefs;
+        self.dirty = true;
+        self.save();
+        if preview == "launch" {
+            self.preview_launch()
+        }
+        if preview == "removal" {
+            self.depart(usize::from(self.pins.len() > 2), true)
+        }
+    }
     pub fn init(mut pins: Vec<Pin>) -> Self {
         let mut prefs: Settings = fs::read(config())
             .ok()
@@ -359,10 +380,6 @@ impl Dock {
             self.dirty = true;
             return;
         }
-        if self.slider.is_some() {
-            self.slide();
-            return;
-        }
         let layout = self.layout();
         let extra = if prev.is_some() {
             self.prefs.zoom as f32 * 0.76 * layout.scale
@@ -399,7 +416,7 @@ impl Dock {
         self.hover = None;
         self.menu = None;
         self.dirty = true;
-        let editing = self.slider.take().is_some() | self.resize.take().is_some();
+        let editing = self.resize.take().is_some();
         if self.dragged || editing {
             self.save()
         }
@@ -498,7 +515,7 @@ impl Dock {
         rows.extend([
             ("Downloads  ›".into(), Downloads),
             ("Add application  ›".into(), Apps(0)),
-            ("Dock settings  ›".into(), Preferences),
+            ("Dock settings…".into(), Preferences),
             ("Quit Violet Dock".into(), Quit),
         ]);
         self.menu(self.hover, rows)
@@ -507,13 +524,10 @@ impl Dock {
         let layout = self.layout();
         let size = 76. * layout.scale;
         let (x, y) = if preview {
-            let m = self.menu.as_ref().unwrap();
-            let x = if m.x + MENU + 150 < self.width {
-                m.x + MENU + 76
-            } else {
-                m.x - 76
-            };
-            (x as f32, HEIGHT as f32 - (m.top() + m.bottom) as f32 / 2.)
+            (
+                layout.centers[i],
+                (self.prefs.thickness as f32 + 110.) * layout.scale,
+            )
         } else if self.dragged {
             (self.xy.0, HEIGHT as f32 - self.xy.1)
         } else {
@@ -523,85 +537,29 @@ impl Dock {
             )
         };
         let id = self.pins[i].id();
-        self.departure = (self.prefs.removal != Effect::None && (preview || self.prefs.motion))
-            .then(|| Departure {
-                id: id.clone(),
-                x: x.clamp(0., self.width as f32),
-                y: y.clamp(size * 0.5, HEIGHT as f32 - size * 0.5),
-                size,
-                start: Instant::now(),
-                effect: self.prefs.removal,
-            });
+        let effects: Vec<_> = self
+            .prefs
+            .removal
+            .iter()
+            .copied()
+            .filter(|e| *e != Effect::None)
+            .collect();
+        let mask = mix(&effects, self.prefs.random_removal)
+            .iter()
+            .fold(0, |bits, e| bits | (1 << (*e as i32)));
+        self.departure = (mask != 0 && (preview || self.prefs.motion)).then(|| Departure {
+            id: id.clone(),
+            x: x.clamp(0., self.width as f32),
+            y: y.clamp(size * 0.5, HEIGHT as f32 - size * 0.5),
+            size,
+            start: Instant::now(),
+            mask,
+        });
         if !preview {
             self.shifts.remove(&id);
             self.pins.remove(i);
             self.reset();
         }
-    }
-    fn effects(&mut self) {
-        let mut rows = vec![];
-        for e in [
-            Effect::Puff,
-            Effect::Disintegrate,
-            Effect::Explosion,
-            Effect::Glitch,
-            Effect::Fire,
-            Effect::None,
-        ] {
-            rows.push((
-                format!(
-                    "{} {e:?}",
-                    if e == self.prefs.removal {
-                        "[x]"
-                    } else {
-                        "[ ]"
-                    }
-                ),
-                Action::Choose(e),
-            ));
-        }
-        rows.push(("‹ Dock settings".into(), Action::Preferences));
-        rows.push(("Done".into(), Action::Cancel));
-        self.menu(None, rows);
-    }
-    fn launch_menu(&mut self) {
-        use Action::*;
-        let mut rows = vec![(
-            format!("Intensity{:3}%", self.prefs.intensity),
-            Slide(Slider::Intensity),
-        )];
-        for style in [
-            Style::Bounce,
-            Style::Backflip,
-            Style::Spin,
-            Style::Jelly,
-            Style::Tumble,
-        ] {
-            rows.push((
-                format!(
-                    "{} {style:?}",
-                    if self.prefs.launch == style {
-                        "[x]"
-                    } else {
-                        "[ ]"
-                    }
-                ),
-                SetStyle(style),
-            ));
-        }
-        rows.extend([
-            ("Replay preview".into(), Replay),
-            (
-                format!(
-                    "{} Animate icons",
-                    if self.prefs.motion { "[x]" } else { "[ ]" }
-                ),
-                Motion,
-            ),
-            ("‹ Dock settings".into(), Preferences),
-            ("Done".into(), Cancel),
-        ]);
-        self.menu(None, rows);
     }
     fn preview_launch(&mut self) {
         let l = self.layout();
@@ -616,63 +574,15 @@ impl Dock {
         } else {
             l.centers.len() - 2
         };
+        self.start_launch(i);
+    }
+    fn start_launch(&mut self, i: usize) {
         self.launch = Some(Launch {
+            styles: mix(&self.prefs.launch, self.prefs.random_launch),
             id: self.pins[i].id(),
             start: Instant::now(),
-            count: usize::MAX,
         });
         self.dirty = true;
-    }
-    fn slide(&mut self) {
-        if let Some(slider) = self.slider
-            && let Some(menu) = &self.menu
-        {
-            let (x, bottom) = (menu.x, menu.bottom);
-            slider.set(&mut self.prefs, self.xy.0 as i32 - x);
-            if matches!(slider, Slider::Intensity) {
-                self.launch_menu()
-            } else {
-                self.settings()
-            }
-            if let Some(m) = &mut self.menu {
-                m.x = x;
-                m.bottom = bottom;
-            }
-            self.dirty = true;
-        }
-    }
-    fn settings(&mut self) {
-        use Action::*;
-        let mark = |v| if v { "[x]" } else { "[ ]" };
-        let p = &self.prefs;
-        let [r, g, b] = p.color;
-        self.menu(
-            None,
-            vec![
-                (format!("Size     {:3}", p.size), Slide(Slider::Size)),
-                (format!("Zoom    {:3}%", p.zoom), Slide(Slider::Zoom)),
-                (
-                    format!("Thickness{:3}", p.thickness),
-                    Slide(Slider::Thickness),
-                ),
-                (
-                    format!("Mirror  {:3}%", p.reflection),
-                    Slide(Slider::Reflection),
-                ),
-                (format!("Red      {r:3}"), Slide(Slider::Red)),
-                (format!("Green    {g:3}"), Slide(Slider::Green)),
-                (format!("Blue     {b:3}"), Slide(Slider::Blue)),
-                (
-                    format!("#{r:02X}{g:02X}{b:02X}   Reset appearance"),
-                    ResetAppearance,
-                ),
-                ("Removal animation  ›".into(), Action::Effects),
-                (format!("{} Automatically hide", mark(p.hide)), AutoHide),
-                ("Launch animation  ›".into(), LaunchMenu),
-                (format!("{} Show running apps", mark(p.running)), Running),
-                ("Done".into(), Cancel),
-            ],
-        )
     }
     pub fn button(&mut self, b: u32, down: bool) {
         self.dirty = true;
@@ -694,27 +604,7 @@ impl Dock {
             self.save();
             return;
         }
-        if b == 1
-            && !down
-            && let Some(slider) = self.slider.take()
-        {
-            if matches!(slider, Slider::Intensity) {
-                self.preview_launch()
-            }
-            self.save();
-            return;
-        }
         if down {
-            if b == 1
-                && let Some(menu) = &self.menu
-                && let Some(Action::Slide(slider)) = menu.selected(self.xy.0, self.xy.1)
-            {
-                if self.xy.0 as i32 - menu.x >= TRACK - 6 {
-                    self.slider = Some(slider);
-                    self.slide();
-                }
-                return;
-            }
             if let Some(menu) = self.menu.take() {
                 if matches!(b, 1 | 3)
                     && let Some(a) = menu.selected(self.xy.0, self.xy.1)
@@ -723,10 +613,6 @@ impl Dock {
                     if let Some(next) = &mut self.menu {
                         next.x = menu.x;
                         next.bottom = menu.bottom;
-                    }
-                    if matches!(a, Action::Choose(_)) {
-                        let preview = usize::from(self.pins.len() > 2);
-                        self.depart(preview, true);
                     }
                 }
                 self.pressed = None;
@@ -818,12 +704,7 @@ impl Dock {
                 } else if matches!(action, Open | New) {
                     self.pins[i].launch();
                     if self.prefs.motion && self.prefs.intensity > 0 {
-                        let count = self.tasks_for(i).count();
-                        self.launch = Some(Launch {
-                            id: self.pins[i].id(),
-                            start: Instant::now(),
-                            count,
-                        });
+                        self.start_launch(i);
                     }
                 }
             }
@@ -907,48 +788,10 @@ impl Dock {
                 rows.push(("Cancel".into(), Cancel));
                 self.menu(None, rows);
             }
-            Preferences => self.settings(),
-            Effects => self.effects(),
-            LaunchMenu => self.launch_menu(),
-            Replay => {
-                self.launch_menu();
-                self.preview_launch()
-            }
-            SetStyle(style) => {
-                self.prefs.launch = style;
-                self.save();
-                self.launch_menu();
-                self.preview_launch()
-            }
-            Motion => {
-                self.prefs.motion = !self.prefs.motion;
-                self.save();
-                self.launch_menu()
-            }
-            Choose(e) => {
-                self.prefs.removal = e;
-                self.save();
-                self.effects();
-            }
-            Slide(_) => {}
-            ResetAppearance | AutoHide | Running => {
-                let p = &mut self.prefs;
-                match action {
-                    ResetAppearance => {
-                        let default = Settings::default();
-                        p.color = default.color;
-                        p.reflection = default.reflection;
-                        p.thickness = default.thickness;
-                        p.zoom = default.zoom;
-                        p.size = default.size;
-                    }
-
-                    AutoHide => p.hide = !p.hide,
-                    Running => p.running = !p.running,
-                    _ => {}
+            Preferences => {
+                if let Err(e) = self.open_editor() {
+                    eprintln!("Dock settings: {e}")
                 }
-                self.save();
-                self.action(None, Preferences);
             }
             Quit => self.closed = true,
             Cancel => {}
@@ -974,26 +817,36 @@ impl Dock {
         if let Some(l) = &self.launch {
             let t = l.start.elapsed().as_secs_f32();
             let intensity = self.prefs.intensity as f32 / 100.;
-            let cycle = if matches!(self.prefs.launch, Style::Bounce) {
-                0.6
+            let duration = if l.styles.contains(&Style::Bounce) {
+                1.56 * intensity.sqrt()
             } else {
-                0.92
+                0.
             };
-            let phase = t / cycle;
-            let i = self.pins.iter().position(|p| p.id() == l.id);
-            if let Some(i) = i
+            let duration = if l.styles.iter().any(|s| *s != Style::Bounce) {
+                duration.max(1.02)
+            } else {
+                duration.max(0.66)
+            };
+            if t < duration
                 && intensity > 0.
-                && phase < 4.
-                && (phase < 1. || (l.count != usize::MAX && self.tasks_for(i).count() <= l.count))
+                && !l.styles.is_empty()
+                && let Some(i) = self.pins.iter().position(|p| p.id() == l.id)
             {
-                let f = phase.fract();
-                let amount = intensity * 2. * 0.77_f32.powf(phase.floor());
-                self.bounce = Some((i, 4. * f * (1. - f) * amount));
-                self.pose = self.prefs.launch.pose(f, intensity);
+                let (height, pose) = launch_pose(&l.styles, t, intensity);
+                self.bounce = Some((i, height / 34.));
+                self.pose = pose;
                 self.dirty = true;
             } else {
                 self.launch = None;
             }
+        }
+        let goal = if self.hidden() { 1. } else { 0. };
+        let delta: f32 = goal - self.hidden_fraction;
+        if !self.prefs.motion || delta.abs() < 0.003 {
+            self.hidden_fraction = goal
+        } else {
+            self.hidden_fraction += delta.clamp(-dt / 0.20, dt / 0.25);
+            self.dirty = true;
         }
         let l = self.layout();
         self.shifts
@@ -1120,44 +973,6 @@ pub fn overlay(d: &Dock) -> Option<(i32, i32, image::RgbaImage)> {
         })
     });
     for (row, label) in labels.iter().enumerate() {
-        if let Some(m) = &d.menu {
-            let cy = row as i32 * ROW + ROW / 2;
-            let mut fill = |left: i32, right: i32, dy: i32, color: [u8; 3]| {
-                for y in cy - dy..=cy + dy {
-                    for x in left..=right {
-                        img.put_pixel(
-                            x as u32,
-                            y as u32,
-                            image::Rgba([color[0], color[1], color[2], 255]),
-                        );
-                    }
-                }
-            };
-            match m.rows[row].1 {
-                Action::Slide(slider) => {
-                    let (lo, hi) = slider.range();
-                    let center = TRACK
-                        + ((END - TRACK) as f32 * (slider.value(&d.prefs) - lo) as f32
-                            / (hi - lo) as f32)
-                            .round() as i32;
-                    let color = match slider {
-                        Slider::Red => [248, 125, 125],
-                        Slider::Green => [127, 229, 161],
-                        Slider::Blue => [132, 173, 255],
-                        _ => [193, 160, 255],
-                    };
-                    fill(TRACK, END, 3, [29, 30, 37]);
-                    fill(TRACK, center, 2, color);
-                    fill(center - 4, center + 4, 8, [29, 30, 37]);
-                    fill(center - 3, center + 3, 7, [240, 239, 251]);
-                }
-                Action::ResetAppearance => {
-                    fill(79, 95, 8, [225, 225, 232]);
-                    fill(80, 94, 7, d.prefs.color);
-                }
-                _ => {}
-            }
-        }
         let mut cursor = 11;
         for ch in label.chars() {
             let (m, b) = font.rasterize(ch, 15.);
@@ -1208,15 +1023,10 @@ mod tests {
         let x = m.x as f32;
         let y = m.bottom as f32 - 1.5 * ROW as f32;
         d.motion(x + 10., y);
-        d.button(1, true);
-        assert!(
-            d.menu
-                .as_ref()
-                .unwrap()
-                .rows
-                .iter()
-                .any(|r| matches!(r.1, Action::Slide(Slider::Zoom)))
-        );
+        assert!(matches!(
+            d.menu.as_ref().unwrap().selected(d.xy.0, d.xy.1),
+            Some(Action::Preferences)
+        ));
         d.leave();
         assert!(!d.hand());
         assert!(d.menu.is_none());
@@ -1224,7 +1034,7 @@ mod tests {
     #[test]
     fn removal_preserves_preview_and_releases_texture_afterward() {
         let mut d = dock();
-        d.effects();
+
         for effect in [
             Effect::Fire,
             Effect::Glitch,
@@ -1232,10 +1042,10 @@ mod tests {
             Effect::Puff,
             Effect::Disintegrate,
         ] {
-            d.prefs.removal = effect;
+            d.prefs.removal = vec![effect];
             d.depart(1, true);
             assert_eq!(d.pins.len(), 4);
-            assert_eq!(d.departure.as_ref().unwrap().effect, effect);
+            assert_eq!(d.departure.as_ref().unwrap().mask, 1 << effect as i32);
         }
         d.menu = None;
         d.depart(1, false);
@@ -1258,6 +1068,47 @@ mod tests {
         d.animate();
         let x = d.shifts["org.kde.konsole"].0;
         assert!(centers[1] < x && x < centers[2]);
+    }
+    #[test]
+    fn gravity_and_ground_contact() {
+        assert!((trajectory(0.266, 0.5) - 34.).abs() < 0.1);
+        assert!(trajectory(0.533, 0.5) < 0.2);
+        assert!(trajectory(0.67, 0.5) < 10.);
+        assert_eq!(trajectory(1.5, 0.5), 0.);
+        let (height, pose) = launch_pose(&[Style::Jelly, Style::Spin], 0.16, 0.8);
+        assert_eq!(height, 0.);
+        assert_ne!(pose[2], 0.);
+        assert_ne!(pose[0], 0.);
+        assert!(launch_pose(&[Style::Jelly, Style::Bounce], 0.16, 0.8).0 > 0.);
+    }
+    #[test]
+    fn hide_reverses_midway() {
+        let mut d = dock();
+        d.prefs.hide = true;
+        d.animate();
+        assert!(d.hidden_fraction > 0. && d.hidden_fraction < 1.);
+        let start = d.hidden_fraction;
+        d.inside = true;
+        d.animate();
+        assert!(d.hidden_fraction < start);
+    }
+    #[test]
+    fn migrates_single_selection() {
+        let s: Settings = serde_json::from_str(r#"{"launch":"Spin","removal":"Fire"}"#).unwrap();
+        assert_eq!(s.launch, vec![Style::Spin]);
+        assert_eq!(s.removal, vec![Effect::Fire]);
+    }
+    #[test]
+    fn randomized_effects_respect_the_selection() {
+        let choices = [Style::Spin, Style::Jelly, Style::Tumble];
+        assert_eq!(mix(&choices, false), choices);
+        assert!(mix::<Style>(&[], true).is_empty());
+        assert_eq!(mix(&[Effect::Fire], true), [Effect::Fire]);
+        for _ in 0..64 {
+            let picked = mix(&choices, true);
+            assert!(!picked.is_empty());
+            assert!(picked.iter().all(|e| choices.contains(e)));
+        }
     }
     #[test]
     fn launch_styles_land_upright() {
@@ -1306,9 +1157,9 @@ mod tests {
         d.action(Some(1), Action::Open);
         assert!(matches!(d.request, Some((42, Request::Activate))));
         d.launch = Some(Launch {
+            styles: vec![Style::Bounce],
             id: d.pins[1].id(),
             start: Instant::now() - std::time::Duration::from_millis(270),
-            count: 0,
         });
         d.animate();
         assert!(d.bounce.unwrap().1 > 0.8);

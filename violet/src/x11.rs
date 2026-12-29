@@ -236,10 +236,17 @@ pub fn run(mut dock: Dock) -> Result<()> {
             }
             dock.dirty = true;
         }
+        dock.read_editor()?;
         let event = if dock.dirty {
             c.poll_for_event()?
         } else {
-            Some(c.wait_for_event()?)
+            if let Some(e) = c.poll_for_event()? {
+                Some(e)
+            } else if dock.wait_display(c.stream())? {
+                Some(c.wait_for_event()?)
+            } else {
+                continue;
+            }
         };
         match event {
             Some(Event::PropertyNotify(e))
@@ -257,7 +264,6 @@ pub fn run(mut dock: Dock) -> Result<()> {
                     && !(dock.menu.is_some()
                         && (0..width).contains(&i32::from(e.event_x))
                         && (0..HEIGHT).contains(&i32::from(e.event_y)))
-                    && dock.slider.is_none()
                     && dock.pressed.is_none()
                     && dock.resize.is_none()
                     && dock.incoming.is_none() =>

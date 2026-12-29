@@ -8,9 +8,12 @@ Violet is a Rust implementation of the bottom launcher in the Violet KDE concept
 
 Use a current stable Rust toolchain, EGL and OpenGL ES 3. The same binary chooses Wayland when a Wayland socket is advertised and X11 when only DISPLAY is available. Wayland requires libwayland-client, libwayland-egl and wlr-layer-shell. X11 needs a composited desktop with an ARGB visual and Shape. The menus use Hack or DejaVu Sans Mono. GIO launches desktop files. KRunner and Dolphin handle the launcher and trash.
 
+The settings window uses Qt 5.15. On Ubuntu, build with qtbase5-dev, qtdeclarative5-dev and libgl-dev. Install qml-module-qtquick-controls2, qml-module-qtquick-layouts, qml-module-qtquick-dialogs and qtwayland5 for the editor. Keep both Violet executables in the same directory.
+
 ```sh
 cargo build --workspace --release --locked
 install -Dm755 target/release/violet-dock ~/.local/bin/violet-dock
+install -Dm755 target/release/violet-settings ~/.local/bin/violet-settings
 install -Dm755 target/release/live-icon ~/.local/bin/live-icon
 install -Dm644 violet-dock.desktop ~/.local/share/applications/violet-dock.desktop
 ~/.local/bin/violet-dock
@@ -23,9 +26,12 @@ The renderer is logged at startup. A name like llvmpipe indicates software rende
 * Click an icon to launch, focus or minimize it. Middle-click requests another launch. Right-click to pick a window, minimize, close, pin or unpin. X11 uses EWMH. Plasma Wayland requires the compositor to expose org_kde_plasma_window_management v13 or newer. Other Wayland sessions have launcher mode. Matching uses the desktop ID, its short name or StartupWMClass.
 * Drag pins to reorder. Release outside the shelf when the removal cue appears to unpin. The original file stays put. A running app can still appear until it exits. Drag the right divider vertically to resize.
 * Drop local desktop files, folders or documents from a file manager. Applications go before the divider. Files and folders go after it. Click a folder to browse its contents and subfolders. Middle-click opens it directly. File entries in stacks reveal their location in Dolphin. Dropping a file pins a reference without moving or launching it.
-* Right-click → Dock settings offers size, magnification, front thickness, reflection strength, RGB colour, auto-hide and running apps. The default shelf is opaque #42434C. Preferences and the pin order are saved in `$XDG_CONFIG_HOME/violet-dock/settings.json`, normally under ~/.config.
-* Launch animation offers Bounce, Backflip, Spin, Jelly and Tumble. Drag Intensity to preview without launching. Zero disables launch motion. Turns start at 45% and double at 95%. The Animate icons switch controls motion globally.
-* Removal animation offers Puff, Disintegrate, Explosion, Glitch, Fire and None. Choosing an effect previews it beside the menu.
+* Right-click → Dock settings opens a separate window. Shelf pairs sliders with editable numbers for size, magnification, thickness, reflection and RGB. Type a hex colour or use the picker. The default is #42434C. Auto-hide slides the shelf out of view and back when the pointer touches the bottom edge.
+* In Motion, check any combination of Bounce, Backflip, Spin, Jelly and Tumble for launches. Only Bounce lifts the icon, with progressively smaller rebounds. Intensity controls launch motion. Zero disables it. Turns start at 45% and double at 95%.
+* Choose Puff, Disintegrate, Explosion, Glitch and Fire for removals. Clear all boxes in either group to disable its effects. Preview plays a sample without opening an application or removing a pin.
+* Each group has its own Randomize switch. With it off, all checked effects play together. With it on, each event or preview draws a nonempty subset of the checked effects. Animate icons and transitions controls motion globally.
+
+Changes and pin order save automatically in `$XDG_CONFIG_HOME/violet-dock/settings.json`, normally under ~/.config. Earlier single-effect settings still load.
 
 ## Live icons
 

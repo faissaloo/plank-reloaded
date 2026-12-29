@@ -18,9 +18,9 @@ vec4 sampleIcon(vec2 p) {
     if(max(abs(p.x),abs(p.y))>.5)return vec4(0.);
     return textureLod(art,vec2(.5+p.x,.5-p.y),1.);
 }
-vec4 removal(vec2 p){
+vec4 layerEffect(vec2 p,int kind){
     float t=progress;
-    if(effect==0){
+    if(kind==0){
         // Soft overlapping smoke lobes over a rapidly shrinking icon.
         float r=1.-smoothstep(0.,.42,t);
         vec4 base=sampleIcon(p/max(.001,r))*r;
@@ -36,7 +36,7 @@ vec4 removal(vec2 p){
         }
         return base*(1.-a)+vec4(shade*vec3(.93,.91,1.),a);
     }
-    if(effect==1){
+    if(kind==1){
         // The disintegration boundary travels diagonally. Loose grains rise away.
         float edge=t*1.56-.62;
         float d=p.x+p.y*.36+noise(p*32.)*.18-edge;
@@ -53,7 +53,7 @@ vec4 removal(vec2 p){
         }
         return c;
     }
-    if(effect==2){
+    if(kind==2){
         // Break the original texture into independently spinning fragments.
         vec4 c=vec4(0.);
         for(int i=0;i<36;++i){
@@ -69,7 +69,7 @@ vec4 removal(vec2 p){
         float flash=sin(3.14159*min(1.,t*3.5))*exp(-dot(p,p)*9.);
         return mix(c,vec4(1.,.74,.32,1.),flash)*(1.-smoothstep(.54,1.,t));
     }
-    if(effect==3){
+    if(kind==3){
         float row=floor(p.y*43.);
         float n=hash(vec2(row,floor(t*22.)));
         p.x+=(n-.5)*t*.95;
@@ -88,4 +88,18 @@ vec4 removal(vec2 p){
     float sparks=(1.-smoothstep(.02,.24,abs(d)))*smoothstep(.66,1.12,n)
                  *(1.-smoothstep(.21,.52,abs(p.x)))*smoothstep(0.,.2,t);
     return (burning+vec4(1.,.39,.03,1.)*sparks*(1.-burning.a))*(1.-smoothstep(.9,1.,t));
+}
+
+// Composite the selected layers in premultiplied space. The silhouettes
+// share one time origin and the same icon texture.
+vec4 removal(vec2 p){
+    vec4 sum=vec4(0.);
+    float coverage=0.;
+    for(int i=0;i<5;i++){
+        if((effect & (1<<i))==0)continue;
+        vec4 c=layerEffect(p,i);
+        sum+=c;
+        coverage=max(coverage,c.a);
+    }
+    return sum*(coverage/max(sum.a,.0001));
 }

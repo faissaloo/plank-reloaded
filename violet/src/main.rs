@@ -1,4 +1,5 @@
 mod drop;
+mod editor;
 mod models;
 mod pins;
 mod ui;
@@ -33,7 +34,8 @@ delegate_noop!(Dock: ignore WpCursorShapeDeviceV1);
 #[derive(Default)]
 struct Dock {
     prefs: Settings,
-    slider: Option<ui::Slider>,
+    editor: Option<editor::Editor>,
+    hidden_fraction: f32,
     context_held: bool,
     apps: Vec<Pin>,
     tasks: Vec<Task>,
@@ -123,7 +125,18 @@ fn main() -> Result<()> {
     let mut renderer = Renderer::new(&conn, &surface)?;
     let mut geometry = None;
     loop {
-        queue.blocking_dispatch(&mut dock)?;
+        if dock.editor.is_some() {
+            queue.flush()?;
+            if let Some(guard) = queue.prepare_read()
+                && dock.wait_display(&guard.connection_fd())?
+            {
+                guard.read()?;
+            }
+            queue.dispatch_pending(&mut dock)?;
+            dock.read_editor()?;
+        } else {
+            queue.blocking_dispatch(&mut dock)?;
+        }
         dock.receive();
         if dock.closed {
             break;

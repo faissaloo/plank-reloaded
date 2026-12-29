@@ -10,7 +10,7 @@ void main(){
     // Stretch along the vertical axis, conserving volume across the other two.
     float stretch=1.+.38*pose.z;
     p.xz/=sqrt(stretch);
-    p.x+=pose.z*.14*sin(4.*point.y);
+    p.x+=pose.z*.095*sin(4.*(point.y+.4));
     p.y*=stretch;
     p.xz=rotation(-pose.x)*p.xz;
     p.yz=rotation(pose.y)*p.yz;

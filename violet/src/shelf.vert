@@ -1,5 +1,6 @@
 #version 300 es
 uniform vec4 rect;
+uniform float hideOffset;
 uniform vec2 viewport;
 uniform highp int mode;
 out vec2 uv;
@@ -13,5 +14,5 @@ void main() {
     // the material coordinates in perspective, keeping the icons upright.
     float w = mode == 0 ? 1.0 + 0.10 * uv.y : 1.0;
     gl_Position = vec4(2.0 * p.x / viewport.x - 1.0,
-                       2.0 * p.y / viewport.y - w, 0.0, w);
+                       2.0 * (p.y-hideOffset*w) / viewport.y - w, 0.0, w);
 }

@@ -192,7 +192,10 @@ impl Renderer {
                 g.uniform_4_f32(rect.as_ref(), x, y, w, h);
                 g.draw_arrays(gl::TRIANGLE_STRIP, 0, 4)
             };
-            if !d.hidden() {
+            if d.hidden_fraction < 1. {
+                let t = d.hidden_fraction;
+                let offset = t * t * (3. - 2. * t) * ((d.prefs.thickness as f32 + 101.) * s + 2.);
+                g.uniform_1_f32(uniform("hideOffset").as_ref(), offset);
                 let [r, green, b] = d.prefs.color.map(|v| v as f32 / 255.);
                 g.uniform_3_f32(uniform("shelf").as_ref(), r, green, b);
                 g.uniform_1_f32(
@@ -234,7 +237,14 @@ impl Renderer {
                     };
                     let size = 76. * s * (1. + zoom[i] * mag);
                     let foot = lift + rise + (24. + 6. * zoom[i] + hop * 34.) * s;
-                    let y = foot - pins[i].margin * size / 76.;
+                    // Correct for centre-based mesh scaling so jelly stretches from the foot.
+                    let stretch = if d.bounce.is_some_and(|b| b.0 == i) {
+                        0.38 * d.pose[2]
+                    } else {
+                        0.
+                    };
+                    let y = foot - pins[i].margin * size / 76.
+                        + stretch * size * (0.5 - pins[i].margin / 76.);
                     g.bind_texture(gl::TEXTURE_2D, Some(self.icons[&pins[i].id()].texture));
                     g.uniform_1_f32(strength.as_ref(), if i == 0 { 1.35 } else { 1. });
                     let y = y - size * (fit - 1.) * 0.5;
@@ -251,7 +261,7 @@ impl Renderer {
                 {
                     let side = f.size * 3.4;
                     g.bind_texture(gl::TEXTURE_2D, Some(icon.texture));
-                    g.uniform_1_i32(uniform("effect").as_ref(), f.effect as i32);
+                    g.uniform_1_i32(uniform("effect").as_ref(), f.mask);
                     g.uniform_1_f32(uniform("progress").as_ref(), f.progress());
                     quad(7, f.x - side / 2., f.y - side / 2., side, side);
                 }
