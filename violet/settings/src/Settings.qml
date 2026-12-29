@@ -188,6 +188,7 @@ ApplicationWindow {
                     Item {Layout.fillWidth:true}
                     Flag {text:"Show running apps";field:"running"}
                 }
+                Flag { text:"Minimize into dock"; field:"minimize_to_dock" }
                 Item { Layout.fillHeight:true }
             }
             ColumnLayout {

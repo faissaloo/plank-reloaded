@@ -2,6 +2,7 @@
 use crate::{Dock, HEIGHT, Renderer, Request, Task};
 use anyhow::{Context, Result};
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
+use x11rb::protocol::xfixes::{ConnectionExt as _, SelectionEventMask};
 use x11rb::{
     connection::Connection,
     protocol::{Event, xproto::*},
@@ -119,6 +120,10 @@ pub fn run(mut dock: Dock) -> Result<()> {
     let title = atom("_NET_WM_NAME")?;
     let desktop = atom("_KDE_NET_WM_DESKTOP_FILE")?;
     let minimize = atom("WM_CHANGE_STATE")?;
+    let geometry = atom("_NET_WM_ICON_GEOMETRY")?;
+    // X11 has a single target per client. Remember the panel's latest
+    // rectangle so disabling the setting or quitting can give it back.
+    let mut targets = std::collections::HashMap::<u32, ([u32; 4], Vec<u32>)>::new();
     let quit = atom("_NET_CLOSE_WINDOW")?;
     let enter = atom("XdndEnter")?;
     let position = atom("XdndPosition")?;
@@ -130,10 +135,22 @@ pub fn run(mut dock: Dock) -> Result<()> {
     let selection = atom("XdndSelection")?;
     let payload = atom("_VIOLET_DROP")?;
     let copy = atom("XdndActionCopy")?;
-    let uri = atom("text/uri-list")?;
+    let [task_url, uri] = crate::drop::FORMATS.map(atom);
+    let formats = [task_url?, uri?];
+    if let Ok(cookie) = c.xfixes_query_version(1, 0)
+        && cookie.reply().is_ok()
+    {
+        c.xfixes_select_selection_input(
+            id,
+            selection,
+            SelectionEventMask::SET_SELECTION_OWNER
+                | SelectionEventMask::SELECTION_WINDOW_DESTROY
+                | SelectionEventMask::SELECTION_CLIENT_CLOSE,
+        )?;
+    }
     c.change_property32(replace, id, atom("XdndAware")?, AtomEnum::ATOM, &[5])?;
     let mut source = 0;
-    let mut accepts = false;
+    let mut format = None;
     let respond = |w, kind, data: [u32; 5]| -> Result<()> {
         c.send_event(
             false,
@@ -195,6 +212,14 @@ pub fn run(mut dock: Dock) -> Result<()> {
             })
             .unwrap_or_default()
     };
+    let restore = |key, old: &[u32]| -> Result<()> {
+        if old.is_empty() {
+            c.delete_property(key, geometry)?;
+        } else {
+            c.change_property32(replace, key, geometry, AtomEnum::CARDINAL, old)?;
+        }
+        Ok(())
+    };
     while !dock.closed {
         if refresh {
             refresh = false;
@@ -249,6 +274,16 @@ pub fn run(mut dock: Dock) -> Result<()> {
             }
         };
         match event {
+            Some(Event::PropertyNotify(e)) if e.atom == geometry => {
+                if let Some((ours, old)) = targets.get_mut(&e.window) {
+                    let current = words(e.window, geometry);
+                    if current != *ours {
+                        *old = current;
+                        c.change_property32(replace, e.window, geometry, AtomEnum::CARDINAL, ours)?;
+                        c.flush()?;
+                    }
+                }
+            }
             Some(Event::PropertyNotify(e))
                 if [clients, active, state, title, desktop].contains(&e.atom) =>
             {
@@ -278,23 +313,30 @@ pub fn run(mut dock: Dock) -> Result<()> {
                 dock.motion(e.event_x.into(), e.event_y.into());
                 dock.button(e.detail.into(), false)
             }
+            Some(Event::XfixesSelectionNotify(e)) if e.selection == selection => {
+                dock.external_drag = e.owner != 0;
+                dock.dirty = true;
+            }
             Some(Event::ClientMessage(e)) if e.type_ == enter => {
                 let data = e.data.as_data32();
                 source = data[0];
-                accepts = if data[1] & 1 != 0 {
-                    words(source, types).contains(&uri)
+                let offered = if data[1] & 1 != 0 {
+                    words(source, types)
                 } else {
-                    data[2..].contains(&uri)
+                    data[2..].to_vec()
                 };
+                format = formats.into_iter().find(|f| offered.contains(f));
             }
             Some(Event::ClientMessage(e))
                 if e.type_ == position && e.data.as_data32()[0] == source =>
             {
                 let packed = e.data.as_data32()[2];
+                let accepts = format.is_some();
                 if accepts {
                     dock.drag_enter(
                         (packed >> 16) as i16 as f32,
                         (packed as i16 as i32 - y) as f32,
+                        format == Some(formats[0]),
                     )
                 }
                 respond(
@@ -316,8 +358,8 @@ pub fn run(mut dock: Dock) -> Result<()> {
             Some(Event::ClientMessage(e))
                 if e.type_ == drop_msg && e.data.as_data32()[0] == source =>
             {
-                if accepts {
-                    c.convert_selection(id, selection, uri, payload, e.data.as_data32()[2])?;
+                if let Some(target) = format {
+                    c.convert_selection(id, selection, target, payload, e.data.as_data32()[2])?;
                     c.flush()?;
                 } else {
                     respond(source, finished, [id, 0, 0, 0, 0])?;
@@ -325,9 +367,14 @@ pub fn run(mut dock: Dock) -> Result<()> {
             }
             Some(Event::SelectionNotify(e)) if e.selection == selection && source != 0 => {
                 let ok = e.property == payload
-                    && c.get_property(true, id, payload, uri, 0, 262144)?
+                    && Some(e.target) == format
+                    && c.get_property(true, id, payload, AtomEnum::ANY, 0, 262144)?
                         .reply()
-                        .is_ok_and(|reply| reply.bytes_after == 0 && dock.drop_bytes(&reply.value));
+                        .is_ok_and(|reply| {
+                            reply.format == 8
+                                && reply.bytes_after == 0
+                                && dock.drop_bytes(&reply.value)
+                        });
                 respond(
                     source,
                     finished,
@@ -341,6 +388,33 @@ pub fn run(mut dock: Dock) -> Result<()> {
             Some(Event::Error(e)) => eprintln!("X11: {e:?}"),
             None => {
                 dock.animate();
+                let layout = dock.layout();
+                let mut next = std::collections::HashMap::new();
+                for task in &dock.tasks {
+                    if let Some(mut target) = dock.minimize_target(&layout, task) {
+                        target[1] = (y + target[1] as i32) as u32;
+                        let (last, old) = targets
+                            .remove(&task.key)
+                            .unwrap_or_else(|| ([0; 4], words(task.key, geometry)));
+                        if target != last {
+                            c.change_property32(
+                                replace,
+                                task.key,
+                                geometry,
+                                AtomEnum::CARDINAL,
+                                &target,
+                            )?;
+                        }
+                        next.insert(task.key, (target, old));
+                    }
+                }
+                for (key, (ours, old)) in targets.drain() {
+                    if words(key, geometry) == ours {
+                        restore(key, &old)?;
+                    }
+                }
+                targets = next;
+                c.flush()?;
                 let rect = dock.region();
                 if previous != Some(rect) {
                     let (left, top, w, h, reserve) = rect;
@@ -414,5 +488,11 @@ pub fn run(mut dock: Dock) -> Result<()> {
             c.flush()?;
         }
     }
+    for (key, (ours, old)) in targets {
+        if words(key, geometry) == ours {
+            restore(key, &old)?;
+        }
+    }
+    c.flush()?;
     Ok(())
 }

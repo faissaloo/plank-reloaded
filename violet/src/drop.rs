@@ -4,7 +4,7 @@ use std::{
     io::Read,
     os::{fd::AsFd, unix::net::UnixStream},
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicU8, Ordering},
     time::Instant,
 };
 use wayland_client::{
@@ -13,10 +13,15 @@ use wayland_client::{
         wl_data_device as device, wl_data_device_manager as manager, wl_data_offer as offer,
     },
 };
-const URI: &str = "text/uri-list";
+pub const FORMATS: [&str; 2] = ["text/x-orgkdeplasmataskmanager_taskurl", "text/uri-list"];
+
+fn offered(o: &offer::WlDataOffer) -> Option<&'static str> {
+    let flags = o.data::<AtomicU8>()?.load(Ordering::Relaxed);
+    FORMATS.get(flags.trailing_zeros() as usize).copied()
+}
 const LIMIT: usize = 1 << 20;
 fn local(uri: &str) -> Option<PathBuf> {
-    let path = uri.strip_prefix("file://")?;
+    let path = uri.split(['?', '#']).next()?.strip_prefix("file://")?;
     let path = path
         .strip_prefix("localhost/")
         .or_else(|| path.strip_prefix('/'))?;
@@ -34,17 +39,18 @@ fn local(uri: &str) -> Option<PathBuf> {
     Some(String::from_utf8(decoded).ok()?.into())
 }
 impl Dock {
-    pub fn drag_enter(&mut self, x: f32, y: f32) {
+    pub fn drag_enter(&mut self, x: f32, y: f32, task: bool) {
         self.xy = (x, y);
         self.inside = true;
         self.menu = None;
         self.hover = None;
         let l = self.layout();
-        self.incoming = Some(
-            l.centers
-                .partition_point(|&cx| cx < x)
-                .clamp(1, self.pins.len() - 1),
-        );
+        let end = if task {
+            self.split()
+        } else {
+            self.pins.len() - 1
+        };
+        self.incoming = Some(l.centers.partition_point(|&cx| cx < x).clamp(1, end));
         self.dirty = true;
     }
     pub fn drag_end(&mut self) {
@@ -61,11 +67,13 @@ impl Dock {
             return false;
         }
         let mut added = false;
-        for uri in String::from_utf8_lossy(bytes).lines().take(64) {
+        for line in String::from_utf8_lossy(bytes).lines().take(64) {
+            let uri = line.trim_end_matches('\0').trim();
             let path = if let Some(p) = local(uri) {
                 p
             } else if let Some(id) = uri
                 .strip_prefix("applications:")
+                .and_then(|s| s.split(['?', '#']).next())
                 .map(|s| s.trim_start_matches('/').trim_end_matches(".desktop"))
                 && let Some(path) = self
                     .apps
@@ -151,24 +159,24 @@ pub struct Transfer {
     start: Instant,
 }
 delegate_noop!(Dock:ignore manager::WlDataDeviceManager);
-impl Dispatch<offer::WlDataOffer, AtomicBool> for Dock {
+impl Dispatch<offer::WlDataOffer, AtomicU8> for Dock {
     fn event(
         _: &mut Self,
         _: &offer::WlDataOffer,
         e: offer::Event,
-        data: &AtomicBool,
+        data: &AtomicU8,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if let offer::Event::Offer { mime_type } = e
-            && mime_type == URI
+            && let Some(index) = FORMATS.iter().position(|f| *f == mime_type)
         {
-            data.store(true, Ordering::Relaxed)
+            data.fetch_or(1 << index, Ordering::Relaxed);
         }
     }
 }
 impl Dispatch<device::WlDataDevice, ()> for Dock {
-    event_created_child!(Dock,device::WlDataDevice,[device::EVT_DATA_OFFER_OPCODE=>(offer::WlDataOffer,AtomicBool::new(false))]);
+    event_created_child!(Dock,device::WlDataDevice,[device::EVT_DATA_OFFER_OPCODE=>(offer::WlDataOffer,AtomicU8::new(0))]);
     fn event(
         d: &mut Self,
         _: &device::WlDataDevice,
@@ -185,28 +193,28 @@ impl Dispatch<device::WlDataDevice, ()> for Dock {
                 id: Some(o),
                 ..
             } => {
-                if o.data::<AtomicBool>()
-                    .is_some_and(|data| data.load(Ordering::Relaxed))
-                {
+                if let Some(format) = offered(&o) {
                     let copy = manager::DndAction::Copy;
                     o.set_actions(copy, copy);
-                    o.accept(serial, Some(URI.into()));
-                    d.offer = Some(o);
-                    d.drag_enter(x as f32, y as f32)
+                    o.accept(serial, Some(format.into()));
+                    d.offer = Some((o, format));
+                    d.drag_enter(x as f32, y as f32, format == FORMATS[0])
                 } else {
                     o.accept(serial, None);
                     o.destroy()
                 }
             }
-            device::Event::Motion { x, y, .. } if d.offer.is_some() => {
-                d.drag_enter(x as f32, y as f32)
+            device::Event::Motion { x, y, .. } => {
+                if let Some((_, format)) = d.offer {
+                    d.drag_enter(x as f32, y as f32, format == FORMATS[0]);
+                }
             }
             device::Event::Drop => {
-                if let Some(o) = d.offer.take() {
+                if let Some((o, format)) = d.offer.take() {
                     if let Ok((rx, tx)) = UnixStream::pair()
                         && rx.set_nonblocking(true).is_ok()
                     {
-                        o.receive(URI.into(), tx.as_fd());
+                        o.receive(format.into(), tx.as_fd());
                         d.transfer = Some(Transfer {
                             offer: o,
                             stream: rx,
@@ -221,7 +229,7 @@ impl Dispatch<device::WlDataDevice, ()> for Dock {
                 }
             }
             device::Event::Leave => {
-                if let Some(o) = d.offer.take() {
+                if let Some((o, _)) = d.offer.take() {
                     o.destroy()
                 }
                 if d.transfer.is_none() {
@@ -237,6 +245,10 @@ impl Dispatch<device::WlDataDevice, ()> for Dock {
 fn urls() {
     assert_eq!(local("file:///tmp/a%20b"), Some("/tmp/a b".into()));
     assert_eq!(local("file://localhost/tmp/%23"), Some("/tmp/#".into()));
+    assert_eq!(
+        local("file:///tmp/app.desktop?icon=test#ref"),
+        Some("/tmp/app.desktop".into())
+    );
     assert_eq!(local("file://somehost/etc"), None);
     assert_eq!(local("https://example.org"), None);
 }

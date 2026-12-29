@@ -1,4 +1,4 @@
-use crate::{Dock, HEIGHT, Layout, Pin, pins};
+use crate::{Dock, HEIGHT, Layout, Pin, pins, render::Shelf};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, time::Instant};
@@ -35,6 +35,7 @@ pub struct Settings {
     pub hide: bool,
     pub motion: bool,
     pub running: bool,
+    pub minimize_to_dock: bool,
     order: Option<Vec<(String, PathBuf)>>,
 }
 impl Default for Settings {
@@ -53,6 +54,7 @@ impl Default for Settings {
             hide: false,
             motion: true,
             running: true,
+            minimize_to_dock: true,
             order: None,
         }
     }
@@ -316,7 +318,7 @@ impl Dock {
             .filter(move |t| self.pins[i].matches(&t.id))
     }
     pub fn sync(&mut self) {
-        if self.pressed.is_some() || self.menu.is_some() {
+        if self.pressed.is_some() || self.menu.is_some() || self.incoming.is_some() {
             return;
         }
         let before = self.pins.len();
@@ -345,30 +347,87 @@ impl Dock {
         self.pressed = None;
         self.dirty = true;
     }
-    pub fn layout(&self) -> Layout {
-        let mut l = Layout::new(self.width, self.pins.len(), self.prefs.size);
-        let last = l.centers.len() - 1;
-        for x in &mut l.centers[self.split()..last] {
+    fn slots(&self, count: usize, split: usize) -> Layout {
+        let mut l = Layout::new(self.width, count, self.prefs.size);
+        for x in &mut l.centers[split..count - 1] {
             *x += 24. * l.scale;
         }
         l
     }
+    pub fn layout(&self) -> Layout {
+        self.slots(self.pins.len(), self.split())
+    }
+    // Hit testing stays on the committed slots so a moving neighbour
+    // cannot push the pointer back across its own insertion threshold.
+    fn preview_layout(&self) -> (Layout, Shelf) {
+        let mut count = self.pins.len();
+        let mut split = self.split();
+        let departing = self.pressed.filter(|_| self.removing()).map(|p| p.0);
+        if let Some(i) = self.incoming {
+            count += 1;
+            split += usize::from(i <= split);
+        } else if let Some(i) = departing {
+            count -= 1;
+            split -= usize::from(i < split);
+        }
+        let mut l = self.slots(count, split);
+        let shelf = Shelf {
+            width: l.width,
+            scale: l.scale,
+            divider: l.centers[split] - 59. * l.scale,
+        };
+        // Keep the real pin indices while targeting the post-drop positions.
+        if let Some(i) = self.incoming {
+            l.centers.remove(i);
+        } else if let Some(i) = departing {
+            l.centers.insert(i, self.xy.0);
+        }
+        (l, shelf)
+    }
+    // Use stable slots, independent of hover magnification. Unmatched windows
+    // can be restored from the launcher’s Minimized windows menu.
+    pub fn minimize_target(&self, layout: &Layout, task: &Task) -> Option<[u32; 4]> {
+        if !self.prefs.minimize_to_dock {
+            return None;
+        }
+        let i = self
+            .pins
+            .iter()
+            .position(|p| p.matches(&task.id))
+            .unwrap_or(0);
+        let size = (76. * layout.scale).round().max(1.);
+        let left = (layout.centers[i] - size / 2.).round() as u32;
+        let (top, height) = if self.hidden() {
+            (HEIGHT - 1, 1)
+        } else {
+            let foot = (self.prefs.thickness as f32 + 18. - self.pins[i].margin) * layout.scale;
+            (HEIGHT - foot.round() as i32 - size as i32, size as i32)
+        };
+        Some([left, top as u32, size as u32, height as u32])
+    }
     pub fn hidden(&self) -> bool {
         self.prefs.hide
             && !self.inside
+            && self.incoming.is_none()
             && self.menu.is_none()
             && self.launch.is_none()
             && self.departure.is_none()
     }
     pub fn region(&self) -> (i32, i32, i32, i32, i32) {
-        let l = self.layout();
+        let l = if self.incoming.is_some() {
+            self.preview_layout().0
+        } else {
+            self.layout()
+        };
         let h = ((95. + self.prefs.thickness as f32) * l.scale).ceil() as i32;
         let reserve = if self.prefs.hide { 0 } else { h };
         if self.menu.is_some() || self.pressed.is_some() || self.resize.is_some() {
             return (0, 0, self.width, HEIGHT, reserve);
         }
         let input = if self.hidden() {
-            3
+            // XFixes announces an external drag before it crosses our surface.
+            // Wayland reports the offer only once it reaches the edge.
+            if self.external_drag { h.min(36) } else { 5 }
         } else if self.hover.is_some() {
             h + (self.prefs.zoom as f32 * 0.76 * l.scale) as i32
         } else {
@@ -859,7 +918,19 @@ impl Dock {
             self.hidden_fraction += delta.clamp(-dt / 0.20, dt / 0.25);
             self.dirty = true;
         }
-        let l = self.layout();
+        let (l, target) = self.preview_layout();
+        let shelf = self.shelf.get_or_insert(target);
+        let mut approach = |v: &mut f32, goal: f32, tolerance: f32| {
+            if !self.prefs.motion || (*v - goal).abs() < tolerance {
+                *v = goal
+            } else {
+                *v += (goal - *v) * ease;
+                self.dirty = true;
+            }
+        };
+        approach(&mut shelf.width, target.width, 0.45);
+        approach(&mut shelf.divider, target.divider, 0.45);
+        approach(&mut shelf.scale, target.scale, 0.001);
         self.shifts
             .retain(|id, _| self.pins.iter().any(|p| p.id() == *id));
         for (i, p) in self.pins.iter().enumerate() {
@@ -870,23 +941,8 @@ impl Dock {
                 *py = (HEIGHT as f32 - self.xy.1 - 55. * l.scale)
                     .clamp(0., HEIGHT as f32 - 110. * l.scale);
             } else {
-                let target = if let Some(slot) = self.incoming {
-                    x + if i < slot {
-                        -28. * l.scale
-                    } else {
-                        28. * l.scale
-                    }
-                } else {
-                    x
-                };
-                for (v, goal) in [(px, target), (py, 0.)] {
-                    if !self.prefs.motion || (*v - goal).abs() < 0.45 {
-                        *v = goal
-                    } else {
-                        *v += (goal - *v) * ease;
-                        self.dirty = true
-                    }
-                }
+                approach(px, x, 0.45);
+                approach(py, 0., 0.45);
             }
         }
         for (i, z) in self.zoom.iter_mut().enumerate() {
@@ -1021,6 +1077,76 @@ mod tests {
             pins,
             ..Default::default()
         }
+    }
+    #[test]
+    fn external_drag_reveals_hidden_dock_until_exit() {
+        let mut d = dock();
+        d.prefs.hide = true;
+        let edge = d.region().3;
+        d.external_drag = true;
+        assert!(d.region().3 > edge);
+        d.drag_enter(510., 535., true);
+        d.leave();
+        assert!(!d.hidden() && d.incoming.is_some());
+        d.drag_end();
+        d.external_drag = false;
+        assert!(d.hidden() && d.region().3 == edge);
+    }
+    #[test]
+    fn preview_opens_a_full_slot_and_reverses_on_cancel() {
+        let mut d = dock();
+        d.animate();
+        let l = d.layout();
+        d.drag_enter(512., 510., true);
+        assert_eq!(d.incoming, Some(2));
+        let (expanded, _) = d.preview_layout();
+        let pitch = 82. * l.scale;
+        assert!((expanded.width - l.width - pitch).abs() < 0.01);
+        assert!((expanded.centers[2] - expanded.centers[1] - 2. * pitch).abs() < 0.01);
+        d.animate();
+        let width = d.shelf.unwrap().width;
+        assert!(width > l.width && width < expanded.width);
+        d.drag_end();
+        d.last_frame = Some(Instant::now() - std::time::Duration::from_millis(16));
+        d.animate();
+        assert!(d.shelf.unwrap().width < width);
+        assert_eq!(d.pins.len(), 4);
+    }
+    #[test]
+    fn pull_out_closes_slot_before_release_and_return_reopens_it() {
+        let mut d = dock();
+        let l = d.layout();
+        let x = l.centers[1];
+        d.motion(x, 500.);
+        d.button(1, true);
+        d.motion(x, 260.);
+        let (contracted, _) = d.preview_layout();
+        assert!(contracted.width < l.width);
+        assert!(contracted.centers[2] < l.centers[2]);
+        assert_eq!(d.pins.len(), 4);
+        d.motion(x, 500.);
+        assert_eq!(d.preview_layout().0.centers, l.centers);
+    }
+    #[test]
+    fn minimize_tracks_the_icon_and_hidden_edge() {
+        let mut d = dock();
+        let task = Task {
+            key: 1,
+            id: "kate".into(),
+            title: String::new(),
+            active: false,
+            minimized: false,
+        };
+        let l = d.layout();
+        let [x, y, w, h] = d.minimize_target(&l, &task).unwrap();
+        assert!((x as f32 + w as f32 / 2. - l.centers[1]).abs() < 1.);
+        assert!(y + h < HEIGHT as u32);
+        d.pins.swap(1, 2);
+        assert!(d.minimize_target(&l, &task).unwrap()[0] > x);
+        d.prefs.hide = true;
+        assert_eq!(d.minimize_target(&l, &task).unwrap()[1], HEIGHT as u32 - 1);
+        d.prefs.minimize_to_dock = false;
+        assert!(d.minimize_target(&l, &task).is_none());
     }
     #[test]
     fn menu_and_pointer() {

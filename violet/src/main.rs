@@ -36,6 +36,7 @@ struct Dock {
     prefs: Settings,
     editor: Option<editor::Editor>,
     hidden_fraction: f32,
+    shelf: Option<render::Shelf>,
     context_held: bool,
     apps: Vec<Pin>,
     tasks: Vec<Task>,
@@ -54,7 +55,11 @@ struct Dock {
     resize: Option<(f32, u32)>,
     shifts: std::collections::HashMap<String, (f32, f32)>,
     incoming: Option<usize>,
-    offer: Option<wayland_client::protocol::wl_data_offer::WlDataOffer>,
+    external_drag: bool,
+    offer: Option<(
+        wayland_client::protocol::wl_data_offer::WlDataOffer,
+        &'static str,
+    )>,
     transfer: Option<drop::Transfer>,
     xy: (f32, f32),
     serial: u32,
@@ -74,6 +79,7 @@ struct Dock {
 }
 struct Window {
     handle: win::OrgKdePlasmaWindow,
+    target: Option<[u32; 4]>,
     id: String,
     flags: u32,
     title: String,
@@ -157,6 +163,24 @@ fn main() -> Result<()> {
             continue;
         }
         dock.animate();
+        let layout = dock.layout();
+        for i in 0..dock.windows.len() {
+            let key = dock.windows[i].handle.id().protocol_id();
+            let target = dock
+                .tasks
+                .iter()
+                .find(|t| t.key == key)
+                .and_then(|t| dock.minimize_target(&layout, t));
+            let window = &mut dock.windows[i];
+            if window.target != target {
+                if let Some([x, y, w, h]) = target {
+                    window.handle.set_minimized_geometry(&surface, x, y, w, h);
+                } else {
+                    window.handle.unset_minimized_geometry(&surface);
+                }
+                window.target = target;
+            }
+        }
         let bounds = dock.region();
         if geometry != Some((bounds, dock.scale)) {
             let (x, y, w, h, reserve) = bounds;
@@ -341,6 +365,7 @@ impl Dispatch<wm::OrgKdePlasmaWindowManagement, ()> for Dock {
     ) {
         if let wm::Event::WindowWithUuid { uuid, .. } = e {
             d.windows.push(Window {
+                target: None,
                 handle: m.get_window_by_uuid(uuid, q, ()),
                 id: String::new(),
                 flags: 0,

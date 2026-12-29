@@ -11,6 +11,12 @@ use wayland_client::{Connection, Proxy, protocol::wl_surface::WlSurface};
 use wayland_egl::WlEglSurface;
 
 pub const HEIGHT: i32 = 540;
+#[derive(Clone, Copy)]
+pub struct Shelf {
+    pub width: f32,
+    pub scale: f32,
+    pub divider: f32,
+}
 pub struct Layout {
     pub left: f32,
     pub width: f32,
@@ -149,7 +155,8 @@ impl Renderer {
     }
     pub fn draw(&mut self, d: &Dock) -> Result<()> {
         let (width, scale, pins, zoom) = (d.width, d.scale, &d.pins, &d.zoom);
-        let l = d.layout();
+        let shelf = d.shelf.expect("animate computes the shelf before drawing");
+        let left = (width as f32 - shelf.width) / 2.;
         let g = &self.gl;
         self.icons.retain(|id, icon| {
             if pins.iter().any(|p| p.id() == *id)
@@ -180,7 +187,7 @@ impl Renderer {
         unsafe {
             g.use_program(Some(self.program));
         }
-        let s = l.scale;
+        let s = shelf.scale;
         if let Some(window) = &self.window {
             window.resize(width * scale, HEIGHT * scale, 0, 0);
         }
@@ -212,12 +219,15 @@ impl Renderer {
                 );
                 let lip = (d.prefs.thickness as f32 * s).round();
                 let rise = lip - 6. * s;
-                quad(0, l.left, lip, l.width, 59. * s + rise * 0.10);
+                quad(0, left, lip, shelf.width, 59. * s + rise * 0.10);
+                for x in [left + 110. * s, shelf.divider] {
+                    quad(3, x, rise + 10. * s, 12. * s, 42. * s);
+                }
                 let mag = d.prefs.zoom as f32 / 100.;
                 let extra = zoom.iter().sum::<f32>() * 76. * s * mag;
                 let mut shift = -extra / 2.;
                 let spread = if extra > 0. {
-                    (2. * l.left / extra).min(1.)
+                    (2. * left / extra).min(1.)
                 } else {
                     1.
                 };
@@ -234,10 +244,10 @@ impl Renderer {
                     let x = base + (shift + grow * 0.5) * spread;
                     shift += grow;
                     let hop = d.bounce.filter(|b| b.0 == i).map_or(0., |b| b.1);
-                    if i == 0 || i + 1 == d.split() {
-                        quad(3, l.centers[i] + 47. * s, rise + 10. * s, 12. * s, 42. * s)
+                    let detached = d.pressed == Some((i, 1)) && d.removing();
+                    if !detached {
+                        quad(2, x - 40. * s, rise + 15. * s, 80. * s, 14. * s);
                     }
-                    quad(2, x - 40. * s, rise + 15. * s, 80. * s, 14. * s);
                     let fit = if d.bounce.is_some_and(|b| b.0 == i) {
                         pose_fit(d.pose)
                     } else {
@@ -257,13 +267,15 @@ impl Renderer {
                     g.uniform_1_f32(strength.as_ref(), if i == 0 { 1.35 } else { 1. });
                     let y = y - size * (fit - 1.) * 0.5;
                     let size = size * fit;
-                    quad(5, x - size / 2., 2. * rise + 48. * s - y - s, size, -size);
+                    if !detached {
+                        quad(5, x - size / 2., 2. * rise + 48. * s - y - s, size, -size);
+                    }
                     quad(6, x - size / 2., y, size, size);
-                    if d.tasks_for(i).next().is_some() {
+                    if !detached && d.tasks_for(i).next().is_some() {
                         quad(4, x - 18. * s, lip, 36. * s, 12. * s)
                     }
                 }
-                quad(1, l.left, 0., l.width, lip);
+                quad(1, left, 0., shelf.width, lip);
                 if let Some(f) = &d.departure
                     && let Some(icon) = self.icons.get(&f.id)
                 {
