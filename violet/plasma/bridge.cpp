@@ -3,20 +3,30 @@
 #include <QtDBus>
 #include <QtQml>
 
+#ifdef VIOLET_AUDIO
+namespace Audio {
+static const QString service = "org.violet.Audio";
+static const QString path = "/org/violet/Audio";
+static const QString api = service;
+static const char *typeName = "Audio";
+#else
+namespace Music {
+static const char *typeName = "Stereo";
 static const QString service = "org.mpris.MediaPlayer2.VioletStereo";
 static const QString path = "/org/mpris/MediaPlayer2";
 static const QString api = "org.violet.Stereo";
 
-class Stereo : public QObject {
+#endif
+class Client : public QObject {
     Q_OBJECT
 public:
-    Stereo() {
+    Client() {
         auto bus = QDBusConnection::sessionBus();
         bus.connect(service, path, api, "Update", this, SIGNAL(update(QString,QString)));
         auto watcher = new QDBusServiceWatcher(service, bus, QDBusServiceWatcher::WatchForOwnerChange, this);
         connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
                 [this](QString, QString, QString owner) {
-            if (owner.isEmpty()) emit error("Player offline · click to reconnect");
+            if (owner.isEmpty()) emit error("Service offline · click to reconnect");
             else send("sync");
         });
     }
@@ -38,6 +48,7 @@ class Plugin : public QQmlExtensionPlugin {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QQmlExtensionInterface_iid)
 public:
-    void registerTypes(const char *uri) override { qmlRegisterType<Stereo>(uri, 1, 0, "Stereo"); }
+    void registerTypes(const char *uri) override { qmlRegisterType<Client>(uri, 1, 0, typeName); }
 };
+}
 #include "bridge.moc"

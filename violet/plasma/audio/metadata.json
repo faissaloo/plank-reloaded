@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Authors": [{"Name": "Violet contributors"}],
+        "Id": "org.violet.audio",
+        "Name": "Violet Audio",
+        "Description": "Bluetooth status and quiet speaker switching",
+        "Icon": "audio-volume-high",
+        "Category": "Multimedia",
+        "License": "GPL-3.0-or-later",
+        "Version": "0.1.0",
+        "ServiceTypes": ["Plasma/Applet"]
+    },
+    "X-Plasma-API": "declarativeappletscript",
+    "X-Plasma-MainScript": "ui/main.qml"
+}

@@ -36,3 +36,11 @@ Run `./install-music.sh` from this directory and place **Violet Stereo** on the 
 * KDE media controls operate the player through MPRIS. The audio service runs outside Plasma so a shell reload keeps playback intact.
 
 Run `dbus-run-session -- /usr/bin/python3 -B test-stereo.py` for a silent test using temporary WAV files, isolated configuration and a fake audio sink.
+
+## Violet Audio
+
+Connect and select the desired Bluetooth headphones with the laptop speaker port active on the internal card. Run `./install-audio.sh` and place **Violet Audio** on the desktop. It uses the Qt 5 build tools listed above, PipeWire with pactl, BlueZ, python3-dbus, python3-gi and a systemd user session. The first install saves the output identifiers locally in ~/.config/violet-audio.json. To change devices, select the new headphones, run `/usr/bin/python3 audio_service.py --configure` and restart `violet-audio.service` with systemctl --user.
+
+**Speakers** keeps Bluetooth connected. **Disconnect** releases the headphones. **Headphones** reconnects as needed. The service keeps the selected built-in speaker port at 0% while the headphones are the default, including when the widget is closed. This prepares the fallback before a Bluetooth drop. Once speakers are selected, the volume can be raised normally. The control targets the active output and ignores late slider updates for the previous device. HDMI, wired headset ports and microphones are outside this policy. Applications pinned to a specific device can ignore the system default.
+
+Run `/usr/bin/python3 -B test-audio.py` for isolated policy checks. To stop the guard, run `systemctl --user disable --now violet-audio.service`.
