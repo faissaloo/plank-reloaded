@@ -1,5 +1,7 @@
 # Plank Reloaded
 
+For the Rust Wayland shelf in this fork, see [Violet Dock](violet/README.md). The rest of this page describes the upstream X11 application.
+
 [![GitHub Release](https://img.shields.io/github/v/release/zquestz/plank-reloaded)](https://github.com/zquestz/plank-reloaded/releases) [![Crowdin](https://badges.crowdin.net/plank-reloaded/localized.svg)](https://crowdin.com/project/plank-reloaded)
 
 ## What Is Plank Reloaded?

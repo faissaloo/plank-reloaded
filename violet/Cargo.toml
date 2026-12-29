@@ -1,0 +1,16 @@
+[package]
+name = "violet-dock"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+anyhow = "1"
+glow = "0.16"
+khronos-egl = { version = "6", features = ["dynamic"] }
+wayland-client = { version = "0.31", features = ["dlopen"] }
+wayland-egl = "0.32"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }

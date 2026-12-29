@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Violet Dock
+Comment=Launch applications from a reflective shelf on Wayland
+Exec=violet-dock
+Icon=preferences-desktop
+Terminal=false
+Categories=Utility;
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management
