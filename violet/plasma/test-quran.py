@@ -36,7 +36,7 @@ def wait(until):
         time.sleep(.002)
 
 with patch.object(player,'send',side_effect=lambda **event:events.append(event)):
-    p.command('init','[1235,0,0,50]')
+    p.command('init','[1235,2,0,50,false]')
     assert p.pipe is None and events[-2]['row'][:2]==[9,1]
     p.command('step','-1')
     assert events[-2]['row'][:2]==[8,75]
@@ -78,3 +78,38 @@ with patch.object(player,'send',side_effect=lambda **event:events.append(event))
             print('Silent streams, pause/resume, automatic advance, repeat, single verse and end passed')
         finally:
             p.stop()
+
+    import downloads
+    import tempfile
+    import threading
+    with tempfile.TemporaryDirectory() as folder, patch.object(downloads,'ROOT',Path(folder)):
+        p.command('init','[1235,2,2,50,true]')
+        assert player.RECITERS[p.reciter][0].startswith("Abdul Basit")
+        p.command('toggle','')
+        assert p.pipe is None and p.status=='Not saved'
+        cancel=threading.Event()
+        cancel.set()
+        progress=[]
+        with patch.object(downloads,'urlopen',side_effect=AssertionError):
+            downloads.download(2,book['verses'][:1],cancel,lambda *args:progress.append(args))
+        assert progress==[(0,'Cancelled')]
+        if '--stream' in sys.argv:
+            # Download a short three-verse chapter. Verify resuming needs no connection.
+            p.command('select',str(book['chapters'][107][1]))
+            p.command('download','chapter')
+            wait(lambda:p.cancel is None)
+            assert events[-1]['download']['message']=='Saved', events[-1]
+            assert len(list(Path(folder).rglob('*.mp3')))==3
+            with patch.object(downloads,'urlopen',side_effect=AssertionError):
+                p.command('download','chapter')
+                wait(lambda:p.cancel is None)
+                assert events[-1]['download']['message']=='Saved'
+                sink.set_property('sync',True)
+                p.command('toggle','')
+                wait(lambda:p.status=='Playing')
+                assert p.pipe.get_property('current-uri').startswith('file:')
+                p.command('stop','')
+                p.command('reciter','0')
+                p.command('toggle','')
+                assert p.status=='Not saved'
+            print("Local chapter, resume, offline playback and separate reciters passed")

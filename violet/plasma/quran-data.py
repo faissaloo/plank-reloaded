@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Fetch the publisher's unmodified text, translation, notes and matching font."""
+"""Fetch the publisher's unmodified text, translation and matching font."""
 import csv
 import io
 import json
@@ -28,9 +28,9 @@ def prepare(folder):
         db = sqlite3.connect(':memory:')
         db.deserialize(z.read('english_saheeh.sqlite'))
     db.execute('PRAGMA trusted_schema=OFF')
-    translations = db.execute('SELECT sura,aya,translation,footnotes FROM translations ORDER BY sura,aya')
+    translations = db.execute('SELECT sura,aya,translation FROM translations ORDER BY sura,aya')
     verses, chapters = [], []
-    for row, (s,a,en,notes) in zip(csv.DictReader(io.StringIO(text)),translations,strict=True):
+    for row, (s,a,en) in zip(csv.DictReader(io.StringIO(text)),translations,strict=True):
         ar = row['uthmani']
         if (int(row['id']),int(row['sura']),int(row['aya'])) != (len(verses)+1,s,a) or not (ar and en):
             raise ValueError('QuranEnc verse mismatch')
@@ -38,7 +38,7 @@ def prepare(folder):
             chapters.append([names[str(s)],len(verses)])
         if s != len(chapters) or a != len(verses)-chapters[-1][1]+1:
             raise ValueError('Nonsequential verse')
-        verses.append([s,a,ar,en,notes or ''])
+        verses.append([s,a,ar,en])
     if (len(verses),len(chapters)) != (6236,114):
         raise ValueError('Unexpected QuranEnc edition')
     (folder/'Hafs_20.ttf').write_bytes(font)

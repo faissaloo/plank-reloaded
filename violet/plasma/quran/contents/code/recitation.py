@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 import gi
 
 gi.require_version('Gst','1.0')
@@ -11,13 +12,7 @@ from gi.repository import GLib, Gst
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from passages import Search
 
-RECITERS = [('Mishary Rashid Alafasy','Alafasy_128kbps'),
-            ('Mahmoud Khalil Al-Husary','Husary_128kbps'),
-            ('Abdul Basit Abdus Samad','Abdul_Basit_Murattal_192kbps')]
-
-
-def url(reciter, row):
-    return f'https://everyayah.com/data/{RECITERS[reciter][1]}/{row[0]:03d}{row[1]:03d}.mp3'
+from downloads import RECITERS, download, local, url
 
 
 def send(**fields):
@@ -29,7 +24,10 @@ class Player:
         self.book = book
         self.search = Search(book)
         self.sink = sink
-        self.index = self.mode = self.reciter = 0
+        self.index = self.mode = 0
+        self.reciter = 2
+        self.offline = False
+        self.cancel = None
         self.volume = 0.5
         self.status = 'Stopped'
         self.pipe = None
@@ -46,7 +44,8 @@ class Player:
             return
         self.stop()
         self.index = index
-        send(index=index, row=self.book['verses'][index])
+        row = self.book['verses'][index]
+        send(index=index, row=row[:4], saved=local(self.reciter,row).is_file())
         if play:
             self.start()
         else:
@@ -63,10 +62,17 @@ class Player:
 
     def start(self):
         if self.pipe is None:
+            row = self.book['verses'][self.index]
+            file = local(self.reciter,row)
+            self.streaming = not file.is_file()
+            if self.offline and self.streaming:
+                self.status = 'Not saved'
+                self.state()
+                return
             p = self.pipe = Gst.ElementFactory.make('playbin')
             if self.sink:
                 p.set_property('audio-sink',self.sink)
-            p.set_property('uri',url(self.reciter,self.book['verses'][self.index]))
+            p.set_property('uri',url(self.reciter,row) if self.streaming else file.as_uri())
             p.set_property('volume',self.volume)
             bus = p.get_bus()
             bus.add_signal_watch()
@@ -93,14 +99,42 @@ class Player:
             self.status = 'Playing'
             self.state()
 
+    def fetch(self,scope):
+        if self.cancel is not None:
+            return
+        self.cancel = threading.Event()
+        reciter = self.reciter
+        chapter = self.book['verses'][self.index][0]
+        rows = [r for r in self.book['verses'] if scope=='all' or r[0]==chapter]
+        label = 'All chapters' if scope=='all' else f'Chapter {chapter}'
+
+        def update(done,message):
+            if message:
+                self.cancel = None
+            send(download=dict(total=len(rows),done=done,label=label,message=message),
+                 saved=local(self.reciter,self.book['verses'][self.index]).is_file())
+
+        update(0,'')
+        notify = lambda done,msg: GLib.idle_add(update,done,msg)
+        threading.Thread(target=download,args=(reciter,rows,self.cancel,notify),daemon=True).start()
+
     def command(self, action, value):
         playing = self.status in ('Playing','Loading')
         if action == 'init':
-            index,self.reciter,self.mode,volume = json.loads(value)
+            index,self.reciter,self.mode,volume,self.offline = json.loads(value)
             self.volume = volume/100
             send(chapters=self.book['chapters'], version=self.book['version'], title=self.book['title'],
                  reciters=[r[0] for r in RECITERS], count=len(self.book['verses']))
             self.select(index if 0<=index<len(self.book['verses']) else self.book['chapters'][8][1])
+        elif action == 'download':
+            self.fetch(value)
+        elif action == 'cancel' and self.cancel:
+            self.cancel.set()
+        elif action == 'offline':
+            self.offline = value=='true'
+            if self.offline and self.pipe and self.streaming:
+                self.stop()
+                self.state()
         elif action == 'search':
             send(query=value, results=self.search.find(value))
         elif action == 'select':

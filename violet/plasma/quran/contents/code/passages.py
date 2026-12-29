@@ -107,7 +107,7 @@ class Search:
 
     def result(self,i,lang,start):
         row = self.verses[i]
-        tokens = row[lang].split()
+        tokens = NOTES.sub('',row[lang]).split()
         offset = max(0,start-3)
         return dict(index=i, ref=f'{row[0]}:{row[1]}', arabic=lang==2,
                     excerpt=('… ' if offset else '')+' '.join(tokens[offset:offset+22]))

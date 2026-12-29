@@ -15,7 +15,10 @@ Item {
     readonly property color gold:"#ffcd71"
     readonly property color lilac:"#d5beff"
     property var book:({chapters:[],reciters:[],count:0})
-    property var row:[9,1,"","",""]
+    property var row:[9,1,"",""]
+    property bool saved:false
+    property var transfer:({total:0,done:0,label:"",message:""})
+    readonly property bool downloading:transfer.total>0 && !transfer.message
     property int index:cfg.verse
     property var playback:({status:"Starting",pos:0,duration:0})
     property bool failed:false
@@ -33,7 +36,7 @@ Item {
     readonly property string reference:row[0]+":"+row[1]
     signal acceptResult(int target)
     function send(action,value) { reader.command(action,value===undefined?"":String(value)) }
-    function init() {failed=false;send("init",JSON.stringify([cfg.verse,cfg.reciter,cfg.mode,cfg.volume]))}
+    function init() {failed=false;send("init",JSON.stringify([cfg.verse,cfg.reciter,cfg.mode,cfg.volume,cfg.offline]))}
     function stamp(ms) {
         var n=Math.floor(ms/1000)
         return Math.floor(n/60)+":"+(n%60<10?"0":"")+n%60
@@ -45,6 +48,8 @@ Item {
         onFailed:{root.failed=true;root.playback={status:"Retry",pos:0,duration:0}}
         onSample:{
             var m=JSON.parse(data)
+            if (m.saved!==undefined) root.saved=m.saved
+            if (m.download) root.transfer=m.download
             if (m.chapters) root.book=m
             if (m.row) {
                 root.row=m.row
@@ -96,36 +101,14 @@ Item {
         indicator:Label {text:"▼";anchors.right:parent.right;anchors.rightMargin:6;anchors.verticalCenter:parent.verticalCenter}
         background:Rectangle {color:"#10101a";border.color:picker.activeFocus?"#ac92db":"#858297"}
     }
-    component Reading:Rectangle {
-        id:surface
+    component Reading:VersePage {
         property int extra:0
         Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
-        color:"#10101a";border.color:"#757185"
-        Flickable {
-            id:scroll
-            anchors.fill:parent;anchors.margins:5;contentWidth:width;contentHeight:lines.height
-            clip:true;boundsBehavior:Flickable.StopAtBounds
-            C.ScrollBar.vertical:C.ScrollBar {}
-            Connections {target:root;function onRowChanged(){scroll.contentY=0}}
-            Column {
-                id:lines;x:7;width:scroll.width-16;spacing:6
-                Text {
-                    width:parent.width;text:row[2];textFormat:Text.PlainText
-                    font.family:hafs.status===FontLoader.Ready?hafs.name:"Noto Naskh Arabic"
-                    font.pixelSize:cfg.arabicSize+surface.extra;renderType:Text.NativeRendering
-                    color:gold;wrapMode:Text.Wrap;horizontalAlignment:Text.AlignRight
-                }
-                Rectangle {visible:cfg.english;width:parent.width;height:1;color:"#423953"}
-                Text {
-                    visible:cfg.english;width:parent.width;text:row[3];textFormat:Text.PlainText
-                    color:"#efeafa";font.family:"DejaVu Sans";font.pixelSize:13+surface.extra/2;wrapMode:Text.Wrap
-                }
-                Text {
-                    visible:cfg.english&&cfg.notes&&text.length>0;width:parent.width;text:row[4];textFormat:Text.PlainText
-                    color:lilac;font.pixelSize:12+surface.extra/2;wrapMode:Text.Wrap
-                }
-            }
-        }
+        arabic:root.row[2]
+        translation:cfg.english?root.row[3].replace(/^\(\d+\)\s*/,"").replace(/\[\d+\]/g,""):""
+        family:hafs.status===FontLoader.Ready?hafs.name:"Noto Naskh Arabic"
+        maximum:cfg.arabicSize+extra
+        englishSize:13+extra/2
     }
     component Transport:RowLayout {
         spacing:3
@@ -192,7 +175,7 @@ Item {
         Window {
             id:expanded
             title:"Violet Qur’an  ·  "+(book.chapters.length?book.chapters[row[0]-1][0]:"")+"  "+reference
-            width:640;height:520;minimumWidth:384;minimumHeight:260;color:"#343341"
+            width:Math.min(900,Screen.desktopAvailableWidth-40);height:Math.min(680,Screen.desktopAvailableHeight-80);minimumWidth:384;minimumHeight:260;color:"#343341"
             ColumnLayout {
                 anchors.fill:parent;anchors.margins:10;spacing:8
                 Reading {extra:8}
@@ -258,11 +241,11 @@ Item {
         }
         Window {
             id:settings;title:"Violet Qur’an · Settings";color:"#343341"
-            width:410;height:378;minimumWidth:390;minimumHeight:378
+            width:418;height:488;minimumWidth:398;minimumHeight:488
             ColumnLayout {
                 anchors.fill:parent;anchors.margins:14;spacing:8
                 Label {text:"RECITATION   /   EVERYAYAH";color:gold;font.bold:true}
-                Picker {model:book.reciters;currentIndex:cfg.reciter;onActivated:{cfg.reciter=index;send("reciter",index)}}
+                Picker {enabled:!root.downloading;model:book.reciters;currentIndex:book.reciters.length?cfg.reciter:-1;displayText:book.reciters[cfg.reciter]||"";onActivated:{cfg.reciter=index;root.transfer={total:0};send("reciter",index)}}
                 RowLayout {
                     Repeater {
                         model:["Continue","Repeat verse","One verse"]
@@ -275,17 +258,44 @@ Item {
                     Label {text:cfg.volume+"%";Layout.preferredWidth:36}
                 }
                 RowLayout {
-                    Label {text:"Arabic size";Layout.preferredWidth:100}
+                    Label {text:"Max Arabic px";Layout.preferredWidth:100}
                     C.Slider {Layout.fillWidth:true;from:18;to:40;stepSize:1;value:cfg.arabicSize;onMoved:cfg.arabicSize=value}
                     Label {text:cfg.arabicSize;Layout.preferredWidth:36}
                 }
                 RowLayout {
                     Key {Layout.fillWidth:true;text:"English translation";lit:cfg.english;onClicked:cfg.english=!cfg.english}
-                    Key {Layout.fillWidth:true;text:"Footnotes";enabled:cfg.english;lit:cfg.notes;onClicked:cfg.notes=!cfg.notes}
+                    Key {Layout.fillWidth:true;text:"Offline only";lit:cfg.offline
+                        hint:"Play saved recordings only. Enabling stops the current stream."
+                        onClicked:{cfg.offline=!cfg.offline;send("offline",cfg.offline)}}
+                }
+                Rectangle {Layout.fillWidth:true;height:1;color:"#83729c"}
+                Label {
+                    color:gold;font.bold:true
+                    text:"DOWNLOADS   /   "+reference+(root.saved?" SAVED":" NOT SAVED")
+                }
+                RowLayout {
+                    visible:!root.downloading
+                    Key {Layout.fillWidth:true;text:"Save chapter "+row[0];onClicked:send("download","chapter")}
+                    Key {Layout.fillWidth:true;text:"Save all chapters…";onClicked:confirm.open()}
+                }
+                Key {visible:root.downloading;Layout.fillWidth:true;text:"Cancel download";onClicked:send("cancel")}
+                C.ProgressBar {visible:root.downloading;Layout.fillWidth:true;to:transfer.total||1;value:transfer.done||0}
+                Label {
+                    Layout.fillWidth:true;color:mint;font.pixelSize:11
+                    text:transfer.total?transfer.label+"   "+transfer.done+" / "+transfer.total+"   "+transfer.message:
+                         "Saved verses play first. Repeating a download resumes it."
+                }
+                C.Dialog {
+                    id:confirm;title:"Download all 114 chapters?"
+                    anchors.centerIn:parent;modal:true;width:parent.width
+                    standardButtons:C.Dialog.Yes|C.Dialog.Cancel
+                    Label {width:parent.width;wrapMode:Text.Wrap;color:confirm.palette.text
+                        text:"Save 6,236 verses for "+book.reciters[cfg.reciter]+"? This can use several GB of storage and data."}
+                    onAccepted:send("download","all")
                 }
                 Text {
                     Layout.fillWidth:true;wrapMode:Text.Wrap;color:lilac;font.pixelSize:13;textFormat:Text.PlainText
-                    text:(book.title||"")+"  ·  v"+(book.version||"")+"\nQuranEnc.com  ·  KFGQPC Hafs v20\nText is available offline. Audio streams on play."
+                    text:(book.title||"")+"  ·  v"+(book.version||"")+"\nQuranEnc.com  ·  KFGQPC Hafs v20\nText is offline. Unsaved verses stream on play."
                 }
                 RowLayout {
                     Key {Layout.fillWidth:true;text:"QuranEnc ↗";onClicked:Qt.openUrlExternally("https://quranenc.com/en/browse/english_saheeh/"+row[0])}
