@@ -6,6 +6,9 @@
 #ifdef VIOLET_QURAN
 namespace Quran {
 constexpr auto script = "../code/recitation.py";
+#elif defined(VIOLET_CODEX)
+namespace Codex {
+constexpr auto script = "../code/threads.py";
 #else
 namespace Monitor {
 constexpr auto script = "../code/monitor.py";
@@ -45,6 +48,10 @@ public:
 #ifdef VIOLET_QURAN
     Q_INVOKABLE void command(const QString &action, const QString &value) {
         request({action, value});
+    }
+#elif defined(VIOLET_CODEX)
+    Q_INVOKABLE void poll() {
+        if (!pending) request({});
     }
 #else
     Q_INVOKABLE void poll(QString adapter, bool latency, int detail) {

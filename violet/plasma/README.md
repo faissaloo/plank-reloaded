@@ -63,7 +63,7 @@ Run `/usr/bin/python3 -B test-monitor.py` to check route selection, loss of an a
 
 Run `./install-quran.sh` from this directory, then add **Violet Qur’an** from the Plasma 5 widget browser. Use the Qt 5 build tools listed under Stereo, curl, Python 3.11 or later with SQLite, python3-gi, python3-mutagen, gir1.2-gstreamer-1.0 and the GStreamer base, good and libav plugins. The installer downloads the text and font before copying the package. Run it again to refresh the edition.
 
-The first launch opens At-Tawbah 9:1 in reading mode. The widget remembers the last verse without starting audio. The top arrows change chapters, and the numbered lists select a chapter or verse. The bottom controls move between verses, play, pause, stop and seek. The reader measures the complete verse and, when enabled, its English translation together. Both shrink to fit. Use **↗** for a larger reading window. Settings control the reciter, volume, continuous playback, verse repeat, single-verse playback, maximum Arabic size and English translation.
+The first launch opens At-Tawbah 9:1 in reading mode. The widget remembers the last verse without starting audio. Use the top arrows or chapter list to change chapters. Type a verse number and press Enter to jump. Escape cancels the edit. The number after the slash is the chapter limit. The bottom controls move between verses, play, pause, stop and seek. The reader measures the complete verse and, when enabled, its English translation together. Both shrink to fit. Use **↗** for a larger reading window. Settings control the reciter, volume, continuous playback, verse repeat, single-verse playback, maximum Arabic size and English translation.
 
 **Search** accepts an Arabic or English passage, a chapter name or a reference such as `2:255`. It ignores vowel marks, letter case and punctuation, allows small spelling errors, and can match phrases spanning adjacent verses in a chapter. It lists up to 60 results. Use the arrow keys and Enter or click a result. Selection changes the audio only if playback is active. Text lookup stays local.
 
@@ -76,3 +76,11 @@ The default reciter is Abdul Basit Abdus Samad (Murattal). Mishary Rashid Alafas
 The widget stores validated MP3s under `$XDG_DATA_HOME/violet-quran/audio` (normally `~/.local/share/violet-quran/audio`), separate from the widget code. Playback uses local files first and streams missing verses from [EveryAyah](https://everyayah.com/data/). **Offline only** stops any current stream and prevents playback from fetching missing audio. Explicit downloads still work. The repository contains no recordings. Each applet has its own playback process that exits when the widget closes.
 
 After installation, run `/usr/bin/python3 -B test-quran.py` for offline checks. Add `--stream` to exercise all three reciters, automatic advance, pause, repeat, the final verse and offline playback with a silent test sink. The download check uses a temporary directory.
+
+## Violet Codex
+
+Run `./install-codex.sh` with the Qt 5 build tools listed under Stereo, then add **Violet Codex** in Plasma 5. It uses Python 3 with SQLite on Linux. The gear controls the refresh interval and whether names appear.
+
+The widget shows each local thread whose latest turn is in progress and whose writer still holds its file lock. Each row includes a short ID and the elapsed turn time. Amber indicates three minutes without a recorded item update. A long command or a request for input can both produce a quiet interval.
+
+The reader uses Linux `/proc/locks` and the Codex CLI 0.180 local formats under `CODEX_HOME` (default `~/.codex`). It opens `state_5.sqlite` and `thread_history_1.sqlite` read-only and queries metadata only. Remote sessions and versions using other storage formats may be unavailable.

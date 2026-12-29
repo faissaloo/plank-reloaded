@@ -160,11 +160,36 @@ Item {
                     onActivated:send("select",book.chapters[index][1])
                 }
                 Key {text:"›";hint:"Next chapter";enabled:row[0]<book.chapters.length;onClicked:send("select",book.chapters[row[0]][1])}
-                Picker {
-                    Layout.fillWidth:false;Layout.preferredWidth:94;model:root.count
-                    currentIndex:row[1]-1;displayText:row[1]+" / "+root.count
-                    delegate:C.ItemDelegate {width:parent?parent.width:94;text:index+1}
-                    Accessible.name:"Verse";onActivated:send("select",root.first+index)
+                Rectangle {
+                    Layout.preferredWidth:94;implicitHeight:27
+                    color:"#10101a";border.color:verse.activeFocus?lilac:"#858297"
+                    TextInput {
+                        id:verse
+                        anchors.left:parent.left;anchors.leftMargin:4;width:38;height:parent.height
+                        verticalAlignment:Text.AlignVCenter;horizontalAlignment:Text.AlignHCenter
+                        font.family:"Hack";font.pixelSize:13;color:acceptableInput?mint:gold
+                        Accessible.name:"Verse number"
+                        enabled:root.count>0;selectByMouse:true;activeFocusOnTab:true
+                        maximumLength:3;inputMethodHints:Qt.ImhDigitsOnly
+                        validator:IntValidator {bottom:1;top:Math.max(1,root.count);locale:"C"}
+                        text:String(root.row[1])
+                        onActiveFocusChanged:{
+                            if(activeFocus) selectAll()
+                            else {deselect();text=String(root.row[1])}
+                        }
+                        Keys.onEscapePressed:focus=false
+                        onAccepted:{
+                            var target=root.first+Number(text)-1
+                            focus=false
+                            if(target!==root.index) root.send("select",target)
+                        }
+                        Connections {
+                            target:root
+                            function onRowChanged() {verse.focus=false;verse.text=String(root.row[1])}
+                        }
+                    }
+                    Label {anchors.left:verse.right;anchors.verticalCenter:parent.verticalCenter
+                        text:"/ "+root.count;color:lilac}
                 }
                 Key {text:"Search";implicitWidth:60;hint:"Search Arabic, English or a reference"
                     onClicked:{root.show(finder);field.forceActiveFocus();field.selectAll()}}
