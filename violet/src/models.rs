@@ -17,6 +17,7 @@ struct Part {
 }
 pub struct Icon {
     pub texture: gl::Texture,
+    pub surface: Option<gl::Texture>,
     parts: Vec<Part>,
     pose: Option<[f32; 4]>,
 }
@@ -109,6 +110,18 @@ impl Icon {
             image::RgbaImage::new(SIDE as u32, SIDE as u32)
         };
         Ok(Self {
+            surface: if parts.is_empty() {
+                None
+            } else {
+                unsafe {
+                    let tex = g.create_texture().map_err(anyhow::Error::msg)?;
+                    g.bind_texture(gl::TEXTURE_2D, Some(tex));
+                    g.tex_storage_2d(gl::TEXTURE_2D, 1, gl::RGBA8, SIDE, SIDE);
+                    g.tex_parameter_i32(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST as i32);
+                    g.tex_parameter_i32(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST as i32);
+                    Some(tex)
+                }
+            },
             texture: upload(g, pixels)?,
             parts,
             pose: None,
@@ -121,6 +134,9 @@ impl Icon {
                 g.delete_buffer(p.vertices);
                 g.delete_buffer(p.indices);
                 g.delete_texture(p.material)
+            }
+            if let Some(tex) = self.surface {
+                g.delete_texture(tex);
             }
             g.delete_texture(self.texture);
         }
@@ -160,6 +176,14 @@ impl Studio {
                 Some(icon.texture),
                 0,
             );
+            g.framebuffer_texture_2d(
+                gl::FRAMEBUFFER,
+                gl::COLOR_ATTACHMENT1,
+                gl::TEXTURE_2D,
+                icon.surface,
+                0,
+            );
+            g.draw_buffers(&[gl::COLOR_ATTACHMENT0, gl::COLOR_ATTACHMENT1]);
             ensure!(
                 g.check_framebuffer_status(gl::FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE,
                 "incomplete model framebuffer"

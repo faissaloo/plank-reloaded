@@ -52,6 +52,8 @@ Run `./target/release/violet-dock kate.dockitem`. The supported launcher value i
 
 ## Rendering and tests
 
+Fire, Explosion and Disintegrate use a GPU particle pass. The model renderer stores the depth and surface normal at each visible point. Irregular fractures are grouped in 3D, and the fire front chars the surface before releasing ash. Disintegrate releases roughly one grain per logical pixel. PNG icons use their alpha silhouette with a flat surface.
+
 The GLES vertex shader projects a receding deck above a separate front lip. The fragment shader shades the bevel, shadows and fading mirrored textures. Icons use premultiplied alpha and mipmaps. Wayland frame callbacks drive zoom transitions. The dock sleeps on the event queue when idle.
 
 Run `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`. The preview was captured under headless Sway with Mesa llvmpipe. To check the Plasma integration, launch a pinned app, check its light, then click twice to minimize and restore it.

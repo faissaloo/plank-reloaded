@@ -1,6 +1,7 @@
 use crate::{
     Dock,
     models::{Icon, Studio},
+    ui::Effect,
 };
 use anyhow::{Context, Result, ensure};
 use glow::{self as gl, HasContext};
@@ -57,6 +58,7 @@ pub struct Renderer {
     window: Option<WlEglSurface>,
     gl: gl::Context,
     program: gl::Program,
+    particles: gl::Program,
     icons: HashMap<String, Icon>,
     studio: Studio,
 }
@@ -122,6 +124,11 @@ impl Renderer {
                 include_str!("shelf.vert"),
                 concat!(include_str!("effects.glsl"), include_str!("shelf.frag")),
             )?;
+            let particles = self::program(
+                &gl,
+                include_str!("particles.vert"),
+                include_str!("particles.frag"),
+            )?;
             let studio = Studio::new(&gl)?;
             gl.use_program(Some(program));
             gl.enable(gl::BLEND);
@@ -136,6 +143,7 @@ impl Renderer {
                 program,
                 icons: HashMap::new(),
                 studio,
+                particles,
             })
         }
     }
@@ -261,9 +269,40 @@ impl Renderer {
                 {
                     let side = f.size * 3.4;
                     g.bind_texture(gl::TEXTURE_2D, Some(icon.texture));
-                    g.uniform_1_i32(uniform("effect").as_ref(), f.mask);
-                    g.uniform_1_f32(uniform("progress").as_ref(), f.progress());
-                    quad(7, f.x - side / 2., f.y - side / 2., side, side);
+                    let progress = f.progress();
+                    if f.includes(Effect::Puff) || f.includes(Effect::Glitch) {
+                        g.uniform_1_i32(uniform("effect").as_ref(), f.mask);
+                        g.uniform_1_f32(uniform("progress").as_ref(), progress);
+                        quad(7, f.x - side / 2., f.y - side / 2., side, side);
+                    }
+                    if f.includes(Effect::Explosion)
+                        || f.includes(Effect::Fire)
+                        || f.includes(Effect::Disintegrate)
+                    {
+                        g.use_program(Some(self.particles));
+                        let loc = |name| g.get_uniform_location(self.particles, name);
+                        g.active_texture(gl::TEXTURE1);
+                        g.bind_texture(gl::TEXTURE_2D, icon.surface.or(Some(icon.texture)));
+                        g.uniform_1_i32(loc("surface").as_ref(), 1);
+                        g.uniform_1_i32(loc("hasMesh").as_ref(), icon.surface.is_some() as i32);
+                        g.uniform_1_i32(loc("effect").as_ref(), f.mask);
+                        g.uniform_1_f32(loc("progress").as_ref(), progress);
+                        g.uniform_2_f32(loc("viewport").as_ref(), width as f32, HEIGHT as f32);
+                        // Oversample rotating shards to prevent cracks between
+                        // adjacent points as the projected surface turns.
+                        let density = if f.includes(Effect::Explosion) {
+                            1.5
+                        } else {
+                            1.
+                        };
+                        let grid = (density * f.size).ceil() as i32;
+                        g.uniform_1_i32(loc("grid").as_ref(), grid);
+                        g.uniform_4_f32(loc("source").as_ref(), f.x, f.y, f.size, scale as f32);
+                        g.draw_arrays(gl::POINTS, 0, grid * grid);
+                        g.bind_texture(gl::TEXTURE_2D, None);
+                        g.active_texture(gl::TEXTURE0);
+                        g.use_program(Some(self.program));
+                    }
                 }
                 if let Some((x, y, img)) = crate::ui::overlay(d) {
                     let (w, h) = img.dimensions();

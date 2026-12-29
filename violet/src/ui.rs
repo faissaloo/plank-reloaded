@@ -139,8 +139,19 @@ pub struct Departure {
     pub mask: i32,
 }
 impl Departure {
+    pub fn includes(&self, effect: Effect) -> bool {
+        self.mask & (1 << effect as i32) != 0
+    }
     pub fn progress(&self) -> f32 {
-        let duration = if self.mask == 1 { 0.56 } else { 0.88 };
+        let duration = if self.includes(Effect::Fire) {
+            1.65
+        } else if self.includes(Effect::Disintegrate) {
+            1.14
+        } else if self.mask == 1 << Effect::Puff as i32 {
+            0.56
+        } else {
+            0.88
+        };
         (self.start.elapsed().as_secs_f32() / duration).min(1.)
     }
 }
