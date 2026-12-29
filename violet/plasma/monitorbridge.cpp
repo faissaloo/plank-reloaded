@@ -3,7 +3,13 @@
 #include <QtQml>
 #include <QProcess>
 
+#ifdef VIOLET_QURAN
+namespace Quran {
+constexpr auto script = "../code/recitation.py";
+#else
 namespace Monitor {
+constexpr auto script = "../code/monitor.py";
+#endif
 class Reader : public QObject {
     Q_OBJECT
     QProcess worker;
@@ -28,18 +34,26 @@ public:
         worker.closeWriteChannel();
         if (worker.state() != QProcess::NotRunning && !worker.waitForFinished(100)) worker.kill();
     }
-    Q_INVOKABLE void poll(QString adapter, bool latency, int detail) {
-        if (pending) return;
+    void request(const QJsonArray &args) {
         if (worker.state() == QProcess::NotRunning) {
-            auto path = qmlContext(this)->resolvedUrl(QUrl("../code/monitor.py")).toLocalFile();
+            auto path = qmlContext(this)->resolvedUrl(QUrl(script)).toLocalFile();
             worker.start("/usr/bin/python3", {"-I", "-B", path});
         }
         pending = true;
-        worker.write(QJsonDocument(QJsonArray{adapter, latency, detail}).toJson(QJsonDocument::Compact) + "\n");
+        worker.write(QJsonDocument(args).toJson(QJsonDocument::Compact) + "\n");
+    }
+#ifdef VIOLET_QURAN
+    Q_INVOKABLE void command(const QString &action, const QString &value) {
+        request({action, value});
+    }
+#else
+    Q_INVOKABLE void poll(QString adapter, bool latency, int detail) {
+        if (!pending) request({adapter, latency, detail});
     }
     Q_INVOKABLE void openProcesses() {
         if (!QProcess::startDetached("plasma-systemmonitor", QStringList())) emit failed();
     }
+#endif
 signals:
     void sample(QString data);
     void failed();

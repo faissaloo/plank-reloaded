@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Authors": [{"Name": "Violet contributors"}],
+        "Id": "org.violet.quran",
+        "Name": "Violet Qur’an",
+        "Description": "Arabic text, English translation and verse-by-verse recitation",
+        "Icon": "accessories-dictionary",
+        "Category": "Education",
+        "License": "GPL-3.0-or-later",
+        "Version": "0.1.0",
+        "ServiceTypes": ["Plasma/Applet"]
+    },
+    "X-Plasma-API": "declarativeappletscript",
+    "X-Plasma-MainScript": "ui/main.qml"
+}

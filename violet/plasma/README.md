@@ -58,3 +58,19 @@ The top graph shows system CPU load, RAM use excluding available memory and GPU 
 The lower graph shows receive and transmit rates on a shared automatic scale. The gear changes the interface, rate units and sample interval. Automatic selection prioritises the lowest-metric IPv4 default route. Both graphs retain 60 samples. **Network** shows interface counter totals, gateway, NetworkManager VPN status and IPv4 neighbours already in the ARP cache. Tunnel interface names provide an additional hint. This is a passive view, so it can miss devices and VPNs. Gateway ping is off by default and uses the selected IPv4 gateway when enabled.
 
 Run `/usr/bin/python3 -B test-monitor.py` to check route selection, loss of an adapter, rate calculations and GPU sleep accounting.
+
+## Violet Qur’an
+
+Run `./install-quran.sh` from this directory, then add **Violet Qur’an** from the Plasma 5 widget browser. Use the Qt 5 build tools listed under Stereo, curl, Python 3.11 or later with SQLite, python3-gi, gir1.2-gstreamer-1.0 and the GStreamer base, good and libav plugins. The installer downloads the text and font before copying the package. Run it again to refresh the edition.
+
+The first launch opens At-Tawbah 9:1 in reading mode. The widget remembers the last verse without starting audio. The top arrows change chapters, and the numbered lists select a chapter or verse. The bottom controls move between verses, play, pause, stop and seek. Scroll to read long passages or select **↗** to expand the reader. Settings control the reciter, volume, continuous playback, verse repeat, single-verse playback, Arabic size, English translation and footnotes.
+
+**Search** accepts an Arabic or English passage, a chapter name or a reference such as `2:255`. It ignores vowel marks, letter case and punctuation, allows small spelling errors, and can match phrases spanning adjacent verses in a chapter. It lists up to 60 results. Use the arrow keys and Enter or click a result. Selection changes the audio only if playback is active. Text lookup stays local.
+
+### Text and recitation
+
+The installer checks all 6,236 chapter and verse pairs against the [QuranEnc data](https://quranenc.com/en/home/api/). The Arabic uses the King Fahd Glorious Quran Printing Complex Hafs v20 text and matching font. The [English translation and footnotes](https://quranenc.com/en/browse/english_saheeh/9) are issued by Noor International Center, edition key `english_saheeh`. Settings show the installed version. Only the search index is normalized. Text and font files are fetched for local use and remain subject to the source terms.
+
+Playing a verse requests its individual MP3 over HTTPS from [EveryAyah](https://everyayah.com/data/). The choices are Mishary Rashid Alafasy, Mahmoud Khalil Al-Husary and Abdul Basit Abdus Samad (Murattal). Audio needs a network connection. The repository contains no recordings. Each applet has its own playback process that exits when the widget closes.
+
+After installation, run `/usr/bin/python3 -B test-quran.py` for offline checks. Add `--stream` to exercise all three reciters, automatic advance, pause, repeat and the end of the last chapter with a silent test sink.
