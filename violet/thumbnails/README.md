@@ -10,7 +10,7 @@ Violet uses the thumbnail plugins already installed with Dolphin on KDE Framewor
 | Videos | KDE video preview | Filmstrip with a KDE still, additional frames and duration |
 | Folders | KDE directory preview | Violet folder with up to two visible samples |
 
-The Windows extractor only reads icon resources. An executable without an embedded icon retains its ordinary file icon. The GLB reader shares Violet's live icon loader. It supports embedded textures, static triangle geometry and the initial pose. OBJ and STL use a shaded material. Models are limited to 32 MiB. Rendering uses surfaceless Mesa EGL and OpenGL ES 3. Set `VIOLET_PREVIEW_DEBUG=1` to log the rendering device.
+The Windows extractor only reads icon resources. An executable without an embedded icon retains its ordinary file icon. The GLB reader shares Violet's live icon loader. It supports embedded textures, static triangle geometry and the initial pose. OBJ and STL use a shaded material. Binary and ASCII STL previews assume Z is up, as in most slicers. Flat XY drawings face the viewer. Models are limited to 32 MiB. Rendering uses surfaceless Mesa EGL and OpenGL ES 3. Set `VIOLET_PREVIEW_DEBUG=1` to log the rendering device.
 
 ## Install for the current user
 

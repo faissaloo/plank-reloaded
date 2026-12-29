@@ -34,6 +34,15 @@ endfacet
 endsolid
 STL
 render "$tmp/triangle.stl"
+cp "$tmp/out.png" "$tmp/ascii.png"
+# Binary STL headers can also begin with the word solid.
+/usr/bin/python3 - "$tmp/triangle.STL" <<'PYTHON'
+import struct, sys
+with open(sys.argv[1], 'wb') as out:
+    out.write(struct.pack('<80sI12fH', b'solid binary', 1, 0,0,1, 0,0,0, 1,0,0, 0,1,0, 0))
+PYTHON
+render "$tmp/triangle.STL"
+cmp "$tmp/ascii.png" "$tmp/out.png"
 mkdir "$tmp/Photos"
 convert -size 320x320 gradient:purple-orange "$tmp/Photos/cover.png"
 render "$tmp/Photos"

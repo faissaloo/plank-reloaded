@@ -89,24 +89,32 @@ pub fn render(path: &Path) -> Result<RgbaImage> {
         }
     }
     let size = hi - lo;
+    // Most slicers use Z as the vertical axis. Keep flat XY drawings face-on.
+    let camera = Mat3::from_rotation_x(0.38) * Mat3::from_rotation_y(-0.52);
     let rotation = if size.z < size.max_element() * 0.04 {
         Mat3::IDENTITY
+    } else if extension(path) == "stl" {
+        camera * Mat3::from_rotation_x(-std::f32::consts::FRAC_PI_2)
     } else {
-        Mat3::from_rotation_x(0.38) * Mat3::from_rotation_y(-0.52)
+        camera
     };
     let center = (hi + lo) * 0.5;
-    let mut extent = 0f32;
+    lo = Vec3::splat(f32::INFINITY);
+    hi = -lo;
     for v in parts.iter_mut().flat_map(|m| &mut m.vertices) {
         let p = rotation * (Vec3::from_slice(v) - center);
         ensure!(p.is_finite(), "bad transform");
-        extent = extent.max(p.abs().max_element());
+        lo = lo.min(p);
+        hi = hi.max(p);
         v[..3].copy_from_slice(&p.to_array());
     }
-    ensure!(extent > 1e-10, "empty model");
+    let span = hi - lo;
+    let extent = span.x.max(span.y);
+    ensure!(extent.is_finite() && extent > 1e-10, "empty model");
+    let scale = Vec3::new(1.86 / extent, 1.86 / extent, 1.86 / extent.max(span.z));
     for v in parts.iter_mut().flat_map(|m| &mut m.vertices) {
-        for f in &mut v[..3] {
-            *f *= 0.93 / extent;
-        }
+        let p = (Vec3::from_slice(v) - (hi + lo) * 0.5) * scale;
+        v[..3].copy_from_slice(&p.to_array());
     }
     // This short-lived process owns one offscreen ES3 context. No window system required.
     unsafe { draw(parts) }
