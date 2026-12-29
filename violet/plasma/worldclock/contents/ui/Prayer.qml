@@ -17,6 +17,18 @@ Rectangle {
     property var coordinates
     property bool opened: false
     property bool settings: false
+    property bool fromClock: false
+    signal editCities()
+    function openSettings(direct) {
+        fromClock = direct
+        opened = true
+        settings = true
+    }
+    function back() {
+        if (!settings || fromClock) opened = false
+        settings = false
+        fromClock = false
+    }
     property double now: Date.now()
     property var prefs: ({method:0, estimate:true, full:true, adjust:0, morocco:false, extraStarts:[], alerts:false, locations:{}})
     readonly property string schoolName: Sun.schools[school].label
@@ -92,11 +104,15 @@ Rectangle {
         background: Rectangle {color:"#10101a";border.color:parent.activeFocus?"#aa8bff":"#616171"}
     }
     ColumnLayout {
-        anchors.fill:parent;anchors.margins:9;spacing:6
+        anchors.fill:parent;anchors.margins:7;spacing:6
         RowLayout {
-            ClockKey {text:page.settings?"‹ Times":"‹ Clock";onClicked:if(page.settings)page.settings=false;else page.opened=false}
+            ClockKey {implicitHeight:21;text:page.settings && !page.fromClock?"‹ Times":"‹ Clock";onClicked:page.back()}
             ClockTitle {section:page.settings?"Settings":"Azan"}
-            ClockKey {text:"SETTINGS";visible:!page.settings;onClicked:page.settings=true}
+            SettingsKey {visible:!page.settings;onClicked:page.openSettings(false)}
+            ClockKey {
+                visible:page.settings;implicitHeight:21;text:"Edit cities"
+                onClicked:{page.back();page.opened=false;page.editCities()}
+            }
         }
         Rectangle {Layout.fillWidth:true;height:1;color:"#56526b"}
         RowLayout {
@@ -144,7 +160,7 @@ Rectangle {
         }
         Label {
             visible:!page.settings && page.current===null
-            text:"This city needs coordinates. Use Settings to enter its latitude and longitude."
+            text:"This city needs coordinates. Use the gear to enter its latitude and longitude."
             Layout.fillHeight:true
         }
         Flickable {
@@ -244,7 +260,7 @@ Rectangle {
                             var places=Object.assign({},page.prefs.locations)
                             places[page.key]=[Number(lat.text),Number(lon.text)]
                             page.change("locations",places)
-                            page.settings=false
+                            page.back()
                         }
                     }
                 }

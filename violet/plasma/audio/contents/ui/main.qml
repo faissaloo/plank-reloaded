@@ -138,6 +138,8 @@ Item {
                     text:"⚙";Layout.fillWidth:false;Layout.preferredWidth:34;implicitHeight:21
                     contentItem:Label {text:"⚙";font.family:"DejaVu Sans";font.pixelSize:15;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
                     Accessible.name:"Audio settings"
+                    C.ToolTip.visible:hovered;C.ToolTip.delay:460;C.ToolTip.text:Accessible.name
+                    lit:settings.visible
                     onClicked:{root.send("sync");settings.show();settings.raise();settings.requestActivate()}
                 }
             }

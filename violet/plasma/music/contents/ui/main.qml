@@ -57,6 +57,7 @@ Item {
         property string hint:label
         property bool lit:false
         property int size:11
+        property bool bold:true
         signal clicked()
         Layout.fillWidth:true;Layout.preferredWidth:40;implicitHeight:25
         color:hit.pressed?"#272334":lit?"#6932ba":hit.containsMouse?"#626073":"#464654"
@@ -64,7 +65,7 @@ Item {
         Rectangle {x:1;y:1;width:parent.width-2;height:1;color:hit.pressed?"#191822":"#9996ae"}
         Rectangle {x:1;y:2;width:1;height:parent.height-3;color:"#777589"}
         Readout {
-            anchors.centerIn:parent;text:key.label;font.family:"DejaVu Sans";font.bold:true
+            anchors.centerIn:parent;text:key.label;font.family:"DejaVu Sans";font.bold:key.bold
             font.pixelSize:key.size;color:key.lit?"#fff0ad":"#f3f0ff"
         }
         DeckIcon {
@@ -228,6 +229,11 @@ Item {
                         }
                     }
                 }
+                Key {
+                    label:"⚙";size:15;bold:false;hint:"Stereo settings";lit:preferences.visible
+                    Layout.fillWidth:false;Layout.preferredWidth:34;implicitHeight:21
+                    onClicked:{preferences.show();preferences.raise();preferences.requestActivate()}
+                }
             }
             Rectangle {
                 id:display
@@ -345,7 +351,6 @@ Item {
                 Key {Layout.preferredWidth:76;label:"QUEUE  "+root.state.queue.length;lit:deck.tab===1;onClicked:deck.tab=1}
                 Key {label:"EQ";lit:deck.tab===2;hint:"10-band equalizer";onClicked:deck.tab=2}
                 Key {label:"↻";size:16;hint:"Rescan folder";onClicked:root.send("refresh")}
-                Key {label:"⚙";size:17;lit:preferences.visible;hint:"Stereo settings";onClicked:{preferences.show();preferences.raise();preferences.requestActivate()}}
             }
             ColumnLayout {
                 visible:deck.tab<2;Layout.fillWidth:true;Layout.fillHeight:true;spacing:3

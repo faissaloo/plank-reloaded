@@ -98,6 +98,7 @@ Item {
         }
         Prayer {
             id: azan
+            onEditCities: face.editing = true
             anchors.fill: parent
             visible: opened
             city: face.selected[0]
@@ -115,14 +116,13 @@ Item {
             RowLayout {
                 anchors {left:parent.left;right:parent.right;top:parent.top;margins:7}
                 spacing:7
-                ClockKey {text:"EDIT";onClicked:face.editing=true}
                 ClockTitle {section:"World Clock"}
-                ClockKey {text:"+";implicitWidth:48;Accessible.name:"Add city";onClicked:face.beginAdd()}
+                SettingsKey {onClicked:azan.openSettings(true)}
             }
             Rectangle {
                 id:display
                 anchors {left:parent.left;right:parent.right;margins:8}
-                y:38;height:globe.height+8
+                y:32;height:globe.height+8
                 color:"#10101a";border.color:"#757185"
                 readonly property real shift:root.offset(face.selected[1])
                 readonly property var localDate:new Date(root.now+(isFinite(shift)?shift:0)*1000)
@@ -259,7 +259,7 @@ Item {
                 onClicked: if (face.adding) face.adding = false; else {face.focusCity = 0; face.editing = false}
             }
             ClockKey {
-                text: "+"; Accessible.name: "Add city"
+                text: "Add city"
                 visible: !face.adding
                 onClicked: face.beginAdd()
             }

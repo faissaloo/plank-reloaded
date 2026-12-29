@@ -11,7 +11,7 @@ plasmawindowed org.violet.worldclock
 
 The optional indexing step uses the host's libgweather-4-common Locations.xml. Repeat after upgrading the package or the applet. Without that index the time zone picker still works. Add **Violet World Clock** from the Plasma widget browser. Windowed mode uses a separate configuration.
 
-The seven starting cities are London, Dubai, Jakarta, Kuala Lumpur, Algiers, Montreal and Melbourne. Use **+** to search cities or **Custom** to pair any name with an available time zone. **Edit** lets you reorder, remove or reset cities. Keep at least one. Each instance saves its own list. London remains the reference for offsets and day labels even if its row is removed. The system time zone database handles seasonal changes.
+The seven starting cities are London, Dubai, Jakarta, Kuala Lumpur, Algiers, Montreal and Melbourne. Use **Gear → Edit cities → Add city** to search cities or **Custom** to pair any name with an available time zone. **Gear → Edit cities** lets you reorder, remove or reset cities. Keep at least one. Each instance saves its own list. London remains the reference for offsets and day labels even if its row is removed. The system time zone database handles seasonal changes.
 
 ## Reading the dial
 
@@ -21,7 +21,7 @@ The dotted globe uses [Natural Earth land polygons at 1:110m](https://www.natura
 
 ## Prayer times
 
-Select a city and click the Azan countdown below the dial. In **Settings** choose the madhhab, angle method, optional desktop alerts, schedule detail, Hijri adjustment or coordinates. Prayer times follow the city clocks’ 24-hour format and include seconds. Zahiri and MWL are the defaults. See [calculation behaviour and source credits](worldclock/AZAN.md). Run `python3 zone-index.py` after time zone database updates. The generated index covers the previous two years, the current year and eleven subsequent years. Run `node test-prayer.cjs` and `node test-clock.cjs` for the regression checks.
+Select a city and click the Azan countdown below the dial. The gear on either the clock or the Azan page opens settings. Choose the madhhab, angle method, optional desktop alerts, schedule detail, Hijri adjustment or coordinates. Prayer times follow the city clocks’ 24-hour format and include seconds. Zahiri and MWL are the defaults. See [calculation behaviour and source credits](worldclock/AZAN.md). Run `python3 zone-index.py` after time zone database updates. The generated index covers the previous two years, the current year and eleven subsequent years. Run `node test-prayer.cjs` and `node test-clock.cjs` for the regression checks.
 
 ## Violet Stereo
 
