@@ -53,8 +53,8 @@ Item {
         Layout.preferredHeight: 558
         width: 370
         height: 534
-        color: "#0c0c11"
-        border.color: "#42434c"
+        color: "#343341"
+        border.color: "#858297"
         property bool editing: false
         property bool adding: false
         property bool custom: Directory.places.length === 0
@@ -76,26 +76,10 @@ Item {
         component Field: Controls.TextField {
             Layout.fillWidth: true
             color: "#fafaff"
-            placeholderTextColor: "#aaaab4"
-            background: Rectangle { color: "#202127"; border.color: parent.activeFocus ? "#9456ef" : "#50515b" }
+            placeholderTextColor: "#c4bed6"
+            background: Rectangle { color: "#10101a"; border.color: parent.activeFocus ? "#9456ef" : "#50515b" }
         }
-        readonly property real pad: Math.max(12, width * .045)
-        component Action: Controls.Button {
-            implicitHeight: 30
-            implicitWidth: Math.max(30, contentItem.implicitWidth + 18)
-            contentItem: Text {
-                text: parent.text
-                color: parent.enabled ? "white" : "#85858d"
-                font.family: "Noto Sans"
-                font.pixelSize: 15
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-            }
-            background: Rectangle {
-                color: parent.down ? "#7532db" : parent.hovered ? "#42434c" : "#24252d"
-                border.color: "#50515b"
-            }
-        }
+        readonly property real pad: 8
         property int focusCity: 0
         readonly property var selected: root.cities[Math.min(focusCity,root.cities.length-1)]
         readonly property var location: {
@@ -127,15 +111,44 @@ Item {
             visible: !face.editing && !face.adding && !azan.opened
             readonly property int columns: width >= 345 ? 3 : 2
             readonly property real rows: Math.min(3,Math.ceil((root.cities.length-1)/columns))
-            readonly property real dialSize: Math.min(width-14,Math.max(156,height-60-rows*76))
+            readonly property real dialSize:Math.min(width-24,Math.max(156,height-86-rows*72))
+            RowLayout {
+                anchors {left:parent.left;right:parent.right;top:parent.top;margins:7}
+                spacing:7
+                ClockKey {text:"EDIT";onClicked:face.editing=true}
+                ClockTitle {section:"World Clock"}
+                ClockKey {text:"+";implicitWidth:48;Accessible.name:"Add city";onClicked:face.beginAdd()}
+            }
             Rectangle {
-                anchors.fill: parent; anchors.margins: 2
-                color: "#30313e"; border.color: "#565767"
+                id:display
+                anchors {left:parent.left;right:parent.right;margins:8}
+                y:38;height:globe.height+8
+                color:"#10101a";border.color:"#757185"
+                readonly property real shift:root.offset(face.selected[1])
+                readonly property var localDate:new Date(root.now+(isFinite(shift)?shift:0)*1000)
+                readonly property string utc:Math.abs(shift)%3600 ? (Math.floor(Math.abs(shift)/3600)+":"+Clock.two(Math.abs(shift/60)%60)) : String(Math.abs(shift)/3600)
+                Repeater {
+                    model:2
+                    Column {
+                        visible:display.width>=340 && isFinite(display.shift)
+                        x:index===0?10:display.width-width-10
+                        y:9;spacing:2
+                        Text {
+                            anchors.horizontalCenter:parent.horizontalCenter
+                            text:index===0?["SUN","MON","TUE","WED","THU","FRI","SAT"][display.localDate.getUTCDay()]||"":"UTC"
+                            color:"#bcaae8";font.family:"Hack";font.pixelSize:10;font.bold:true
+                        }
+                        Text {
+                            text:index===0?display.localDate.toISOString().slice(5,10).split("-").reverse().join("/"):(display.shift<0?"−":"+")+display.utc
+                            color:"#95f2c8";font.family:"Hack";font.pixelSize:12
+                        }
+                    }
+                }
             }
             Dial {
-                id: globe
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: 7; width: instrument.dialSize; height: width
+                id:globe
+                anchors.horizontalCenter:parent.horizontalCenter
+                y:display.y+4;width:instrument.dialSize;height:width
                 readonly property var reading: Clock.clock(root.now,root.offset(face.selected[1]),root.offset("Europe/London"))
                 city: face.selected[0]
                 timeText: reading[0]
@@ -148,31 +161,26 @@ Item {
                 Behavior on longitude { NumberAnimation { duration: 380; easing.type: Easing.InOutQuad } }
                 Behavior on latitude { NumberAnimation { duration: 380; easing.type: Easing.InOutQuad } }
             }
-            Action {
-                x: 10; y: 10; text: "Edit"
-                onClicked: face.editing = true
-            }
-            Action {
-                x: parent.width-width-10; y: 10; text: "+"; Accessible.name: "Add city"
-                onClicked: face.beginAdd()
-            }
             Rectangle {
-                height: 27
-                anchors {left:parent.left;right:parent.right;margins:12}
-                y: globe.y + globe.height + 2
-                color: openPrayer.containsMouse ? "#513980" : "#221f35"
-                border.color: "#665781"
+                id:prayerBar
+                height:27
+                anchors {left:parent.left;right:parent.right;margins:8}
+                y:display.y+display.height+4
+                color:openPrayer.pressed?"#221e2d":openPrayer.containsMouse?"#605c72":"#474754"
+                border.color:"#151424"
+                Rectangle {x:1;y:1;width:parent.width-2;height:1;color:"#9996ae"}
+                Rectangle {x:1;y:2;width:1;height:parent.height-3;color:"#777589"}
                 Text {
                     anchors {left:parent.left; leftMargin:9; right:countdown.left; rightMargin:5; verticalCenter:parent.verticalCenter}
                     elide: Text.ElideRight
                     text: "AZAN  ·  "+azan.schoolName
-                    font.family: "Hack"; font.pixelSize: 11; color: "#c7b8ff"
+                    font.family: "Hack"; font.pixelSize: 11; color: "#f4f2fd"
                 }
                 Text {
                     anchors {right:parent.right;rightMargin:9;verticalCenter:parent.verticalCenter}
                     id: countdown
                     text: azan.summary+"  ›"
-                    color:"#ffda90";font.family:"Hack";font.pixelSize:12
+                    color:"#ffcd71";font.family:"Hack";font.pixelSize:12
                 }
                 MouseArea {
                     id:openPrayer
@@ -184,12 +192,12 @@ Item {
             }
             GridView {
                 id: bank
-                anchors { left:parent.left; right:parent.right; margins:10 }
-                y: globe.y+globe.height+33
-                height: Math.max(0,parent.height-y-10)
+                anchors { left:parent.left; right:parent.right; margins:6 }
+                y: prayerBar.y+prayerBar.height+2
+                height: Math.max(0,parent.height-y-6)
                 clip: true
                 cellWidth: width/instrument.columns
-                cellHeight: Math.min(100,Math.max(69,height/Math.max(1,instrument.rows)))
+                cellHeight: Math.min(100,Math.max(64,height/Math.max(1,instrument.rows)))
                 model: root.cities.length-1
                 Controls.ScrollBar.vertical: Controls.ScrollBar {}
                 delegate: Item {
@@ -200,8 +208,8 @@ Item {
                     readonly property bool day: face.zoneHour(city)>=6 && face.zoneHour(city)<18
                     Rectangle {
                         anchors.fill:parent; anchors.margins:2
-                        color: touch.containsMouse ? "#392b55" : "#14151e"
-                        border.color:"#0b0b12"
+                        color: touch.containsMouse ? "#392b55" : "#10101a"
+                        border.color:"#757185"
                         Rectangle {anchors.bottom:parent.bottom; width:parent.width; height:1; color:"#616271"}
                         Rectangle {anchors.right:parent.right; height:parent.height; width:1; color:"#616271"}
                     }
@@ -211,13 +219,13 @@ Item {
                         Text {
                             width: parent.width; text:city[0]
                             horizontalAlignment: Text.AlignHCenter; color:"#efedf8"
-                            font.family:"Noto Sans"; font.pixelSize:14; font.bold:true
+                            font.family:"Noto Sans"; font.pixelSize:13; font.bold:true
                             fontSizeMode:Text.Fit; minimumPixelSize:11; elide:Text.ElideRight
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text:reading[0]; color: day ? "#ffda90" : "#bcaaff"
-                            font.family:"Hack"; font.pixelSize:Math.min(26,bank.cellWidth*.205)
+                            text:reading[0]; color: day ? "#ffcd71" : "#95f2c8"
+                            font.family:"Hack"; font.pixelSize:Math.min(24,bank.cellWidth*.195)
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -240,22 +248,17 @@ Item {
             visible: face.editing || face.adding
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: face.pad }
             spacing: 8
-            Text {
-                Layout.fillWidth: true
-                text: face.adding ? "Add city" : face.editing ? "Edit cities" : "World Clock"
-                font.family: "Noto Sans"; font.bold: true; font.pixelSize: 25
-                color: "white"
-            }
-            Action {
+            ClockTitle {section:face.adding?"Add city":"Cities"}
+            ClockKey {
                 text: "Reset"
                 visible: face.editing && !face.adding
                 onClicked: root.save(root.initial)
             }
-            Action {
+            ClockKey {
                 text: face.adding ? "Cancel" : face.editing ? "Done" : "Edit"
                 onClicked: if (face.adding) face.adding = false; else {face.focusCity = 0; face.editing = false}
             }
-            Action {
+            ClockKey {
                 text: "+"; Accessible.name: "Add city"
                 visible: !face.adding
                 onClicked: face.beginAdd()
@@ -272,19 +275,19 @@ Item {
                 width: citiesList.width
                 height: Math.max(54,Math.min(96, citiesList.height / citiesList.count))
                 readonly property var reading: Clock.clock(root.now,root.offset(modelData[1]),root.offset("Europe/London"))
-                Rectangle { width: parent.width; height: 1; color: "#34343c" }
+                Rectangle {anchors.fill:parent;color:index%2?"#1b1a29":"#10101a"}
                 Column {
-                    anchors { left: parent.left; right: rightPart.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                    Text { text: reading[1]; color: "#aaaab4"; font.family: "Noto Sans"; font.pixelSize: 12 }
+                    anchors { left: parent.left; leftMargin:7; right: rightPart.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                    Text { text: reading[1]; color: "#c4bed6"; font.family: "Noto Sans"; font.pixelSize: 12 }
                     Text {
-                        text: modelData[0]; color: "#fafaff"
-                        font.family: "Noto Sans"; font.pixelSize: Math.min(23,parent.parent.height*.34)
+                        text: modelData[0]; color: "#95f2c8"
+                        font.family: "Noto Sans"; font.pixelSize: Math.min(16,parent.parent.height*.31)
                         width: parent.width; elide: Text.ElideRight
                     }
                 }
                 Row {
                     id: rightPart
-                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    anchors { right: parent.right; rightMargin:6; verticalCenter: parent.verticalCenter }
                     spacing: 5
                     Text {
                         visible: !face.editing
@@ -294,7 +297,7 @@ Item {
                     }
                     Repeater {
                         model: face.editing ? ["↑","↓","−"] : []
-                        Action {
+                        ClockKey {
                             property int row: parent.parent.rowIndex
                             text: modelData
                             enabled: index === 0 ? row > 0 : index === 1 ? row < root.cities.length-1 : root.cities.length > 1
@@ -319,7 +322,7 @@ Item {
                     id: search
                     placeholderText: face.custom ? "Search time zones" : "Search cities"
                 }
-                Action {
+                ClockKey {
                     visible: Directory.places.length > 0
                     text: face.custom ? "Cities" : "Custom"
                     onClicked: {
@@ -357,13 +360,13 @@ Item {
                         text: modelData[0] + "  ·  " + modelData[2]
                         color: enabled ? "#fafaff" : "#81818c"; elide: Text.ElideRight
                     }
-                    background: Rectangle { color: parent.hovered ? "#7532db" : "transparent" }
+                    background: Rectangle { color: parent.hovered ? "#6932ba" : index%2?"#1b1a29":"#10101a" }
                     onClicked: face.addCity(modelData[0],modelData[1],modelData.slice(3,5))
                 }
                 Text {
                     visible: places.count === 0
                     text: "No match. Use Custom to pick a time zone."
-                    color: "#aaaab4"; width: parent.width; wrapMode: Text.WordWrap
+                    color: "#c4bed6"; width: parent.width; wrapMode: Text.WordWrap
                 }
             }
             ListView {
@@ -383,7 +386,7 @@ Item {
                         text: model.city + "  ·  " + model.region
                         color: enabled ? "#fafaff" : "#81818c"; elide: Text.ElideRight
                     }
-                    background: Rectangle { color: parent.hovered ? "#7532db" : "transparent" }
+                    background: Rectangle { color: parent.hovered ? "#6932ba" : index%2?"#1b1a29":"#10101a" }
                     onClicked: face.addCity(label, model.timeZoneId)
                 }
             }

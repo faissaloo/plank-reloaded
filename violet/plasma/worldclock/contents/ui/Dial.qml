@@ -53,8 +53,8 @@ Item {
             disk(162,"#1d1e2e")
             disk(159,"#10101c")
             c.lineWidth=3
-            c.beginPath(); c.strokeStyle="#e5bc78"; c.arc(0,0,154,Math.PI,2*Math.PI); c.stroke()
-            c.beginPath(); c.strokeStyle="#a791fa"; c.arc(0,0,154,0,Math.PI); c.stroke()
+            c.beginPath(); c.strokeStyle="#ffcd71"; c.arc(0,0,154,Math.PI,2*Math.PI); c.stroke()
+            c.beginPath(); c.strokeStyle="#95f2c8"; c.arc(0,0,154,0,Math.PI); c.stroke()
             c.save()
             for(i=0;i<96;++i){
                 line(i%4===0?141:146,151,i%4===0?"#fff2d7":"#77809a",i%4===0?1.6:.85)
@@ -65,7 +65,7 @@ Item {
             for(i=0;i<24;i++){
                 var a=(i-12)*tau/24
                 c.font=(i%6===0?"bold 16px":"13px")+" Hack"
-                c.fillStyle=i%6===0?"#ffffff":(i<6||i>18?"#bdb2e6":"#e7d7bd")
+                c.fillStyle=i%6===0?"#ffffff":(i<6||i>18?"#a6d7ca":"#e7d7bd")
                 c.fillText(("0"+i).slice(-2),Math.sin(a)*130,-Math.cos(a)*130)
             }
             metal(116,["#0a0a12","#64637d","#131426","#b0abc3"])
@@ -110,7 +110,7 @@ Item {
             for(var k=-180;k<180;k+=30)grid(false,k)
             for(k=-60;k<=60;k+=30)grid(true,k)
             var lat=-88
-            c.fillStyle="#c0b6ff"
+            c.fillStyle="#ccbeff"
             for(k=0;k<Land.dots.length;k++){
                 var lon=Land.dots[k]
                 if(lon===181){lat+=2;continue}
@@ -162,11 +162,11 @@ Item {
             text: dial.city.toUpperCase(); font.family:"Hack"; font.bold:true
             font.letterSpacing:1.8*dial.unit; font.pixelSize:14*dial.unit
             width:170*dial.unit; horizontalAlignment:Text.AlignHCenter
-            fontSizeMode:Text.Fit; minimumPixelSize:9; elide:Text.ElideRight; color:"#ffdc97"
+            fontSizeMode:Text.Fit; minimumPixelSize:9; elide:Text.ElideRight; color:"#ffcd71"
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text:dial.timeText; color:"white"; font.family:"Hack"; font.pixelSize:34*dial.unit
+            text:dial.timeText; color:"#95f2c8"; font.family:"Hack"; font.pixelSize:34*dial.unit
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter

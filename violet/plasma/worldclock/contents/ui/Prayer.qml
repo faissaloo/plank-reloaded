@@ -10,7 +10,7 @@ import "zones.js" as Zones
 
 Rectangle {
     id: page
-    color: "#191925"
+    color:"#343341";border.color:"#858297"
     property string city
     property string zone
     property real offset
@@ -76,12 +76,6 @@ Rectangle {
         wrapMode:Text.WordWrap;Layout.fillWidth:true
     }
     component Small: Label {color:"#c4bed6";font.pixelSize:12}
-    component Button: C.Button {
-        implicitHeight:31
-        implicitWidth:contentItem.implicitWidth+22
-        contentItem: Text {text:parent.text;color:parent.enabled?"white":"#85858d";font.pixelSize:13;verticalAlignment:Text.AlignVCenter;horizontalAlignment:Text.AlignHCenter}
-        background: Rectangle {color:parent.down?"#7532db":parent.hovered?"#504567":"#353545";border.color:"#696a77"}
-    }
     component Flag: C.CheckBox {
         Layout.fillWidth:true
         implicitHeight:29
@@ -98,14 +92,11 @@ Rectangle {
         background: Rectangle {color:"#10101a";border.color:parent.activeFocus?"#aa8bff":"#616171"}
     }
     ColumnLayout {
-        anchors.fill:parent;anchors.margins:14;spacing:7
+        anchors.fill:parent;anchors.margins:9;spacing:6
         RowLayout {
-            Button {text:page.settings?"‹ Times":"‹ Clock";onClicked:if(page.settings)page.settings=false;else page.opened=false}
-            Label {
-                text:page.settings?"Calculation":"Azan"
-                font.bold:true;font.pixelSize:19;horizontalAlignment:Text.AlignHCenter
-            }
-            Button {text:"Settings";visible:!page.settings;onClicked:page.settings=true}
+            ClockKey {text:page.settings?"‹ Times":"‹ Clock";onClicked:if(page.settings)page.settings=false;else page.opened=false}
+            ClockTitle {section:page.settings?"Settings":"Azan"}
+            ClockKey {text:"SETTINGS";visible:!page.settings;onClicked:page.settings=true}
         }
         Rectangle {Layout.fillWidth:true;height:1;color:"#56526b"}
         RowLayout {
@@ -119,8 +110,8 @@ Rectangle {
                 text:page.current ? new Date(page.today*Sun.day).toISOString().slice(0,10)+"   ·   "+Calendar.hijri(page.today,page.prefs.adjust,page.prefs.morocco,page.prefs.extraStarts)+"   ·   "+(page.prefs.morocco?"Morocco":"Umm al-Qura")+(page.prefs.adjust?" (adjusted)":"") : ""
             }
             Rectangle {
-                Layout.fillWidth:true; height:39; color:"#302545";border.color:"#5e4a80"
-                Label {anchors.centerIn:parent;text:page.summary;color:"#ffda90";font.bold:true;font.pixelSize:17}
+                Layout.fillWidth:true; height:39; color:"#10101a";border.color:"#757185"
+                Label {anchors.centerIn:parent;text:page.summary;font.family:"Hack";color:"#ffcd71";font.bold:true;font.pixelSize:17}
             }
             ListView {
                 id: schedule
@@ -130,7 +121,7 @@ Rectangle {
                 delegate: Rectangle {
                     width:schedule.width; height:Math.max(29,Math.min(50,schedule.height/schedule.count))
                     readonly property bool next:page.events.length>0 && page.events[0].name===modelData && page.current && page.events[0].at===page.current[modelData]
-                    color:next?"#3a2d55":index%2?"#20202f":"#161622"
+                    color:next?"#443064":index%2?"#1b1a29":"#10101a"
                     Label {
                         anchors {left:parent.left;leftMargin:10;verticalCenter:parent.verticalCenter}
                         text:modelData
@@ -140,7 +131,7 @@ Rectangle {
                         anchors {right:parent.right;rightMargin:10;verticalCenter:parent.verticalCenter}
                         font.family:"Hack";font.pixelSize:15
                         text:page.current?page.eventTime(modelData):""
-                        color:next?"#ffda90":"#dfd5ff"
+                        color:next?"#ffcd71":"#95f2c8"
                     }
                 }
             }
@@ -175,10 +166,10 @@ Rectangle {
                     Layout.fillWidth:true
                     Repeater {
                         model:Sun.schools
-                        Button {
+                        ClockKey {
                             Layout.fillWidth:true
                             text:modelData.label
-                            background:Rectangle {color:index===page.school?"#7532db":"#353545";border.color:index===page.school?"#c09aff":"#696a77"}
+                            lit:index===page.school
                             onClicked:Plasmoid.configuration.madhhab=modelData.name
                         }
                     }
@@ -207,10 +198,10 @@ Rectangle {
                 RowLayout {
                     Repeater {
                         model:["Umm al-Qura","Morocco"]
-                        Button {
+                        ClockKey {
                             text:modelData
                             Layout.fillWidth:true
-                            background:Rectangle {color:(index===1)===page.prefs.morocco?"#7532db":"#353545";border.color:"#9482ac"}
+                            lit:(index===1)===page.prefs.morocco
                             onClicked:page.change("morocco",index===1)
                         }
                     }
@@ -223,14 +214,14 @@ Rectangle {
                     visible:page.prefs.morocco
                     Repeater {
                         model:[29,30]
-                        Button {
+                        ClockKey {
                             property int candidate:Calendar.nextStart(page.prefs.extraStarts,modelData)
                             text:Calendar.civilDate(candidate)
                             enabled:candidate<=page.today+40588+2
                             onClicked:page.change("extraStarts",page.prefs.extraStarts.concat([candidate]))
                         }
                     }
-                    Button {
+                    ClockKey {
                         text:"Undo"
                         enabled:page.prefs.extraStarts.length>0
                         onClicked:page.change("extraStarts",page.prefs.extraStarts.slice(0,-1))
@@ -246,7 +237,7 @@ Rectangle {
                 RowLayout {
                     Coordinate {id:lat;placeholderText:"Latitude";text:page.coords.length?String(page.coords[0]):""}
                     Coordinate {id:lon;placeholderText:"Longitude";text:page.coords.length?String(page.coords[1]):""}
-                    Button {
+                    ClockKey {
                         text:"Apply"
                         enabled:lat.text.trim()!=="" && lon.text.trim()!=="" && Math.abs(Number(lat.text))<=90 && Math.abs(Number(lon.text))<=180
                         onClicked:{
