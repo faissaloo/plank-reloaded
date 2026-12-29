@@ -146,11 +146,3 @@ function zoneOffset(table,until,t,fallback) {
     for(var i=table.length-2;i>=0;i-=2) if(t>=table[i]*1000) return table[i+1]
     return fallback
 }
-function two(n) {return ("0"+n).slice(-2)}
-function display(t,off,date,twelve) {
-    if(t===null || !isFinite(t) || !isFinite(off)) return "—"
-    var local=new Date(t+off*1000),h=local.getUTCHours()
-    var diff=Math.floor(local.getTime()/day)-date
-    return (twelve?(h%12||12):two(h))+":"+two(local.getUTCMinutes())+":"+two(local.getUTCSeconds())+
-        (twelve?(h<12?" am":" pm"):"")+(diff>0?" +1d":diff<0?" −1d":"")
-}

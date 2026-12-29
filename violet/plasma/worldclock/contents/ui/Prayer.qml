@@ -3,6 +3,7 @@ import QtQuick.Controls 2.15 as C
 import QtQuick.Layouts 1.15
 import org.kde.plasma.plasmoid 2.0
 import org.kde.plasma.core 2.0 as Core
+import "clock.js" as Clock
 import "prayer.js" as Sun
 import "hijri.js" as Calendar
 import "zones.js" as Zones
@@ -17,7 +18,7 @@ Rectangle {
     property bool opened: false
     property bool settings: false
     property double now: Date.now()
-    property var prefs: ({method:0, estimate:true, full:true, twelve:false, adjust:0, morocco:false, extraStarts:[], alerts:false, locations:{}})
+    property var prefs: ({method:0, estimate:true, full:true, adjust:0, morocco:false, extraStarts:[], alerts:false, locations:{}})
     readonly property string schoolName: Sun.schools[school].label
     readonly property int school: Math.max(0, Sun.schools.map(function(s){return s.name}).indexOf(Plasmoid.configuration.madhhab))
     readonly property var method: Sun.methods[prefs.method]
@@ -40,7 +41,7 @@ Rectangle {
     function eventTime(event) {
         var instant=current[event]
         var shift=Sun.zoneOffset(Zones.offsets[zone],Zones.until,instant,offset)
-        return (current.estimated[event]?"≈ ":"")+Sun.display(instant,shift,today,prefs.twelve)
+        return (current.estimated[event]?"≈ ":"")+Clock.prayerTime(instant,shift,today)
     }
     Component.onCompleted: {
         try {
@@ -201,7 +202,6 @@ Rectangle {
                          (page.method.maghrib?"  ·  Maghrib "+page.method.maghrib+"°":"")
                 }
                 Flag {text:"Show Imsak, sunrise, sunset and midnight";checked:page.prefs.full;onToggled:page.change("full",checked)}
-                Flag {text:"12-hour prayer times";checked:page.prefs.twelve;onToggled:page.change("twelve",checked)}
                 Flag {text:"Alerts for featured city at 15, 10, 5 min and start";checked:page.prefs.alerts;onToggled:page.change("alerts",checked)}
                 Label {text:"Hijri calendar";color:"#d2bdff";font.bold:true}
                 RowLayout {

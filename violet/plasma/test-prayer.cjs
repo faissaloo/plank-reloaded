@@ -4,6 +4,8 @@ const fs = require("node:fs")
 const vm = require("node:vm")
 const s = {}
 vm.runInNewContext(fs.readFileSync(__dirname+"/worldclock/contents/ui/prayer.js","utf8"), s)
+const clock = {}
+vm.runInNewContext(fs.readFileSync(__dirname+"/worldclock/contents/ui/clock.js","utf8"), clock)
 const date = text => Date.parse(text)/s.day
 const winter = date("2026-12-21"), summer = date("2026-06-21")
 const london = (day, school=0, estimates=true, method=0) =>
@@ -11,7 +13,7 @@ const london = (day, school=0, estimates=true, method=0) =>
 function absent(times, names) {
     for (const n of names.split(" ")) {
         assert.strictEqual(times[n],null,n+" should be absent")
-        assert.equal(s.display(times[n],0,0,false),"—")
+        assert.equal(clock.prayerTime(times[n],0,0),"—")
         assert.ok(!times.estimated[n])
     }
 }
@@ -56,8 +58,14 @@ assert.equal(s.upcoming(dec,dec[1].Isha+60000)[0].at,dec[2].Fajr)
 assert.notEqual(dec[2].Fajr,dec[1].Fajr+s.day)
 assert.equal(s.remaining({at:dec[1].Fajr,name:"Fajr"},dec[1].Fajr-1),"Fajr in 0h 1m")
 assert.equal(s.remaining({at:dec[1].Fajr,name:"Fajr"},dec[1].Fajr),"Fajr now")
-assert.equal(s.display(61000,0,0,false),"00:01:01")
-assert.equal(s.display(0,0,0,true),"12:00:00 am")
+assert.equal(clock.prayerTime(61000,0,0),"00:01:01")
+assert.equal(clock.prayerTime(0,0,0),"00:00:00")
+assert.equal(clock.prayerTime(0,-3600,0),"23:00:00 −1d")
+assert.equal(clock.prayerTime(23*s.hour,3600,0),"00:00:00 +1d")
+for (const offset of [-18000,0,20700,39600]) {
+    const at = winter*s.day + 16*s.hour + 45000
+    assert.equal(clock.prayerTime(at,offset,winter).slice(0,5),clock.clock(at,offset,0)[0])
+}
 assert.equal(london(winter,0,true,3)[1].Isha,null)
 const makkah=london(winter,1,false,3)[1]
 assert.equal(makkah.Isha-makkah.Maghrib,5400000)
