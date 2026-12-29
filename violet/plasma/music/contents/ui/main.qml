@@ -255,7 +255,10 @@ Item {
                         Image {
                             id:cover;anchors.fill:parent;anchors.margins:1
                             source:parent.visible && root.track.cover?root.track.cover:""
-                            asynchronous:true;sourceSize.width:384;sourceSize.height:384
+                            // Decode to the displayed size so fine details survive minification.
+                            sourceSize:Qt.size(Math.max(1,Math.round(width)),Math.max(1,Math.round(height)))
+                            asynchronous:true;autoTransform:true
+                            smooth:true;mipmap:true
                             fillMode:Image.PreserveAspectFit
                         }
                     }
