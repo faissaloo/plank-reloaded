@@ -3,11 +3,11 @@
         "Authors": [{"Name": "Violet contributors"}],
         "Id": "org.violet.worldclock",
         "Name": "Violet World Clock",
-        "Description": "Local times and day differences relative to London",
+        "Description": "Local times, Hijri date and Azan prayer schedule for the featured city",
         "Icon": "preferences-system-time",
         "Category": "Date and Time",
         "License": "GPL-3.0-or-later",
-        "Version": "0.1.0",
+        "Version": "0.2.0",
         "ServiceTypes": ["Plasma/Applet"]
     },
     "X-Plasma-API": "declarativeappletscript",

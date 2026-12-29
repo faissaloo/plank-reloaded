@@ -3,5 +3,7 @@
   <kcfgfile name=""/>
   <group name="General">
     <entry name="cities" type="String"><default>[]</default></entry>
+    <entry name="prayerSettings" type="String"><default>{}</default></entry>
+    <entry name="madhhab" type="String"><default>Zahiri</default></entry>
   </group>
 </kcfg>

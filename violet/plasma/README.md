@@ -5,6 +5,7 @@ This Plasma 5.27 applet uses the KDE time engine, Qt Quick Controls 2 and the Pl
 ```sh
 kpackagetool5 -t Plasma/Applet -i worldclock
 python3 city-index.py
+python3 zone-index.py
 plasmawindowed org.violet.worldclock
 ```
 
@@ -17,3 +18,7 @@ The seven starting cities are London, Dubai, Jakarta, Kuala Lumpur, Algiers, Mon
 The 24-hour scale places noon at the top. The gold pointer follows the featured city and white dots mark the others. The gold half runs from 06 to 18 and the violet half from 18 to 06. These are clock hours, independent of seasonal sunrise times. Select a smaller clock to feature it. Known coordinates get a location marker. Custom names without coordinates use the zone offset to orient the globe without placing a marker.
 
 The dotted globe uses [Natural Earth land polygons at 1:110m](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/). Regenerate the samples from this directory with `python3 map-points.py /path/to/ne_110m_land.geojson` and Pillow. The finished clock works offline.
+
+## Prayer times
+
+Select a city and click the Azan countdown below the dial. In **Settings** choose the madhhab, angle method, optional desktop alerts, schedule detail, time format, Hijri adjustment or coordinates. Zahiri and MWL are the defaults. See [calculation behaviour and source credits](worldclock/AZAN.md). Run `python3 zone-index.py` after time zone database updates. The generated index covers the previous two years, the current year and eleven subsequent years. Run `node test-prayer.cjs` and `node test-clock.cjs` for the regression checks.

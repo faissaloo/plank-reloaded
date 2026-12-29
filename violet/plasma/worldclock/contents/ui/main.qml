@@ -112,13 +112,22 @@ Item {
         function zoneHour(city) {
             return ((root.now/1000+root.offset(city[1]))%86400)/3600
         }
+        Prayer {
+            id: azan
+            anchors.fill: parent
+            visible: opened
+            city: face.selected[0]
+            zone: face.selected[1]
+            offset: root.offset(zone)
+            coordinates: face.location
+        }
         Item {
             id: instrument
             anchors.fill: parent
-            visible: !face.editing && !face.adding
+            visible: !face.editing && !face.adding && !azan.opened
             readonly property int columns: width >= 345 ? 3 : 2
             readonly property real rows: Math.min(3,Math.ceil((root.cities.length-1)/columns))
-            readonly property real dialSize: Math.min(width-14,Math.max(156,height-48-rows*76))
+            readonly property real dialSize: Math.min(width-14,Math.max(156,height-60-rows*76))
             Rectangle {
                 anchors.fill: parent; anchors.margins: 2
                 color: "#30313e"; border.color: "#565767"
@@ -147,16 +156,34 @@ Item {
                 x: parent.width-width-10; y: 10; text: "+"; Accessible.name: "Add city"
                 onClicked: face.beginAdd()
             }
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: globe.y + globe.height + 3
-                text: "W O R L D    T I M E"
-                color: "#bbbcca"; font.family:"Hack"; font.pixelSize:11; font.bold:true
+            Rectangle {
+                height: 27
+                anchors {left:parent.left;right:parent.right;margins:12}
+                y: globe.y + globe.height + 2
+                color: openPrayer.containsMouse ? "#513980" : "#221f35"
+                border.color: "#665781"
+                Text {
+                    anchors {left:parent.left; leftMargin:9; verticalCenter:parent.verticalCenter}
+                    text: "AZAN  ·  "+azan.schoolName.toUpperCase()
+                    font.family: "Hack"; font.pixelSize: 11; color: "#c7b8ff"
+                }
+                Text {
+                    anchors {right:parent.right;rightMargin:9;verticalCenter:parent.verticalCenter}
+                    text: azan.summary+"  ›"
+                    color:"#ffda90";font.family:"Hack";font.pixelSize:12
+                }
+                MouseArea {
+                    id:openPrayer
+                    anchors.fill:parent; hoverEnabled:true
+                    cursorShape:Qt.PointingHandCursor
+                    Accessible.name:"Prayer times for "+face.selected[0]
+                    onClicked: azan.opened=true
+                }
             }
             GridView {
                 id: bank
                 anchors { left:parent.left; right:parent.right; margins:10 }
-                y: globe.y+globe.height+24
+                y: globe.y+globe.height+33
                 height: Math.max(0,parent.height-y-10)
                 clip: true
                 cellWidth: width/instrument.columns
