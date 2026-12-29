@@ -15,6 +15,14 @@ with tempfile.TemporaryDirectory() as temp:
         with wave.open(str(Path(temp)/(name+".wav")), "wb") as audio:
             audio.setparams((2, 2, 44100, 0, "NONE", ""))
             audio.writeframes(bytes(44100*4*6))
+    from mutagen.wave import WAVE
+    from mutagen.id3 import TIT2, TPE1, TALB
+    tagged = WAVE(Path(temp, "one.wav"))
+    tagged.add_tags()
+    tagged.tags.add(TIT2(encoding=3, text="First track"))
+    tagged.tags.add(TPE1(encoding=3, text="Test artist"))
+    tagged.tags.add(TALB(encoding=3, text="Test album"))
+    tagged.save()
     Path(temp, "violet-stereo.json").write_text(json.dumps(dict(folder=temp)))
     sink = Gst.ElementFactory.make("fakesink")
     sink.set_property("sync", True)
@@ -31,6 +39,10 @@ with tempfile.TemporaryDirectory() as temp:
 
     wait(lambda: not player.scanning)
     assert len(player.tracks) == 3 and player.status == "Stopped"
+    assert player.current and player.tracks[0]["title"] == "First track"
+    assert player.tracks[0]["artist"] == "Test artist"
+    assert player.tracks[0]["album"] == "Test album"
+    assert player.tracks[1]["title"] == "three"
     player.Command("track", "0")
     wait(lambda: player.pos > 300 and "bands" in updates)
     assert len(updates["bands"]) == 32

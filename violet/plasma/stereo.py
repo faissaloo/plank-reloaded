@@ -12,6 +12,7 @@ import dbus.service as service
 from dbus.mainloop.glib import DBusGMainLoop
 import gi
 import mutagen
+from mutagen.id3 import ID3
 
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst
@@ -42,9 +43,15 @@ def scan(folder):
         try:
             audio = mutagen.File(file, easy=True)
             duration = round(audio.info.length * 1000)
-            title = str(audio.get("title", [title])[0])
-            artist = str(audio.get("artist", [""])[0])
-            album = str(audio.get("album", [""])[0])
+            # WAV and AIFF can return native ID3 frames even in easy mode.
+            if isinstance(audio.tags, ID3) and "TIT2" in audio.tags:
+                title = str(audio.tags["TIT2"]) or title
+                artist = str(audio.tags.get("TPE1", ""))
+                album = str(audio.tags.get("TALB", ""))
+            else:
+                title = str(audio.get("title", [title])[0]) or title
+                artist = str(audio.get("artist", [""])[0])
+                album = str(audio.get("album", [""])[0])
         except (OSError, mutagen.MutagenError, ValueError, AttributeError, IndexError):
             pass
         tracks.append(dict(title=title, artist=artist, album=album, duration=duration,
