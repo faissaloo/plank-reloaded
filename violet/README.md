@@ -24,6 +24,10 @@ install -Dm644 violet-dock.desktop ~/.local/share/applications/violet-dock.deskt
 
 The desktop entry declares the Plasma window management interface. If KWin exposes version 13 or later, a light marks matching pinned apps. Left-click requests activation or minimizes the active window. Middle-click always launches. Without that interface the dock logs launcher mode and both buttons launch. Matching uses the desktop ID or its final component. Multiple windows share one pin. Unpinned windows, drag reordering, auto-hide, docklets and Plank’s preference UI are outside this version.
 
+## Optional X11 session support
+
+Build with `cargo build --release --locked --features x11` to include both backends. Install as above. When DISPLAY is set and no Wayland socket is specified, Violet opens a transparent X11 dock window at the bottom center of the X screen. Both click buttons launch in this mode. Running indicators and window activation require Plasma Wayland. Restart after changing the monitor layout.
+
 ## Pins
 
 The silver launcher opens KRunner. The bin opens Dolphin at `trash:/`. Between them, installed applications are selected in the order in `src/pins.rs`. Some icons have alternative launchers, including Thunderbird for mail and VLC for music.

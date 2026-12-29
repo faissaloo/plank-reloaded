@@ -52,7 +52,7 @@ pub struct Renderer {
     display: egl::Display,
     context: egl::Context,
     surface: egl::Surface,
-    window: WlEglSurface,
+    window: Option<WlEglSurface>,
     gl: gl::Context,
     program: gl::Program,
     textures: Vec<gl::Texture>,
@@ -61,13 +61,33 @@ impl Renderer {
     pub fn new(conn: &Connection, wl: &WlSurface, pins: &[Pin]) -> Result<Self> {
         ensure!(wayland_egl::is_available(), "missing libwayland-egl");
         let window = WlEglSurface::new(wl.id(), 1, 1)?;
-        // The Wayland connection and surface outlive Renderer. EGL is current
-        // only on this thread and released before dropping the native window.
+        let native = window.ptr().cast_mut();
+        // The Wayland connection and native window outlive EGL.
+        unsafe {
+            Self::init(
+                conn.backend().display_ptr().cast(),
+                native,
+                Some(window),
+                pins,
+            )
+        }
+    }
+
+    #[cfg(feature = "x11")]
+    pub fn x11(id: u32, pins: &[Pin]) -> Result<Self> {
+        // EGL opens the default X display and uses the mapped XID as a drawable.
+        unsafe { Self::init(egl::DEFAULT_DISPLAY, id as usize as *mut _, None, pins) }
+    }
+
+    unsafe fn init(
+        display_ptr: egl::NativeDisplayType,
+        native: egl::NativeWindowType,
+        window: Option<WlEglSurface>,
+        pins: &[Pin],
+    ) -> Result<Self> {
         unsafe {
             let egl = egl::DynamicInstance::<egl::EGL1_4>::load_required()?;
-            let display = egl
-                .get_display(conn.backend().display_ptr().cast())
-                .context("EGL Wayland display")?;
+            let display = egl.get_display(display_ptr).context("EGL display")?;
             egl.initialize(display)?;
             egl.bind_api(egl::OPENGL_ES_API)?;
             let config = egl
@@ -96,8 +116,7 @@ impl Renderer {
                 None,
                 &[egl::CONTEXT_CLIENT_VERSION, 3, egl::NONE],
             )?;
-            let surface =
-                egl.create_window_surface(display, config, window.ptr().cast_mut(), None)?;
+            let surface = egl.create_window_surface(display, config, native, None)?;
             egl.make_current(display, Some(surface), Some(surface), Some(context))?;
             let gl = gl::Context::from_loader_function(|s| {
                 egl.get_proc_address(s)
@@ -181,7 +200,9 @@ impl Renderer {
     ) -> Result<()> {
         let l = Layout::new(width, pins.len());
         let s = l.scale;
-        self.window.resize(width * scale, HEIGHT * scale, 0, 0);
+        if let Some(window) = &self.window {
+            window.resize(width * scale, HEIGHT * scale, 0, 0);
+        }
         // All quads share the current context and use logical bottom-left coordinates.
         unsafe {
             let g = &self.gl;

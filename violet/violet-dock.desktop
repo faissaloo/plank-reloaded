@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Violet Dock
-Comment=Launch applications from a reflective shelf on Wayland
+Comment=Launch applications from a reflective shelf on Wayland or X11
 Exec=violet-dock
 Icon=preferences-desktop
 Terminal=false

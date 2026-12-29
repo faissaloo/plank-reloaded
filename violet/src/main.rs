@@ -1,5 +1,7 @@
 mod pins;
 mod render;
+#[cfg(feature = "x11")]
+mod x11;
 use anyhow::{Context, Result};
 use pins::Pin;
 use render::{HEIGHT, Layout, Renderer};
@@ -88,6 +90,13 @@ impl Dock {
 
 fn main() -> Result<()> {
     let pins = pins::load()?;
+    #[cfg(feature = "x11")]
+    if std::env::var_os("WAYLAND_DISPLAY").is_none()
+        && std::env::var_os("WAYLAND_SOCKET").is_none()
+        && std::env::var_os("DISPLAY").is_some()
+    {
+        return x11::run(pins);
+    }
     let conn = Connection::connect_to_env().context("Run Violet in a Wayland session")?;
     let (globals, mut queue) = registry_queue_init::<Dock>(&conn)?;
     let q = &queue.handle();
