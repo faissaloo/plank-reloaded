@@ -48,9 +48,9 @@ Item {
     Plasmoid.fullRepresentation: Rectangle {
         id: face
         Layout.minimumWidth: 300
-        Layout.minimumHeight: 220
-        Layout.preferredWidth: 370
-        Layout.preferredHeight: 534
+        Layout.minimumHeight: 360
+        Layout.preferredWidth: 408
+        Layout.preferredHeight: 558
         width: 370
         height: 534
         color: "#0c0c11"
@@ -58,8 +58,15 @@ Item {
         property bool editing: false
         property bool adding: false
         property bool custom: Directory.places.length === 0
-        function addCity(name,zone) {
-            root.save(root.cities.concat([[name,zone]]))
+        function beginAdd() {
+            face.adding = true
+            face.custom = !Directory.places.length
+            search.clear()
+            nickname.clear()
+            search.forceActiveFocus()
+        }
+        function addCity(name,zone,coords) {
+            root.save(root.cities.concat([[name,zone].concat(coords || [])]))
             adding = false
             citiesList.positionViewAtEnd()
         }
@@ -89,8 +96,119 @@ Item {
                 border.color: "#50515b"
             }
         }
+        property int focusCity: 0
+        readonly property var selected: root.cities[Math.min(focusCity,root.cities.length-1)]
+        readonly property var location: {
+            if (selected.length >= 4) return selected.slice(2,4)
+            var defaults = {
+                "Europe/London":[51.5,-.12], "Asia/Dubai":[25.25,55.28],
+                "Asia/Jakarta":[-6.17,106.83], "Asia/Kuala_Lumpur":[3.17,101.7],
+                "Africa/Algiers":[36.76,3.05], "America/Toronto":[45.47,-73.75],
+                "Australia/Melbourne":[-37.82,144.97]
+            }
+            var known = root.initial.some(function(c){return c[0] === selected[0] && c[1] === selected[1]})
+            return known ? defaults[selected[1]] : []
+        }
+        function zoneHour(city) {
+            return ((root.now/1000+root.offset(city[1]))%86400)/3600
+        }
+        Item {
+            id: instrument
+            anchors.fill: parent
+            visible: !face.editing && !face.adding
+            readonly property int columns: width >= 345 ? 3 : 2
+            readonly property real rows: Math.min(3,Math.ceil((root.cities.length-1)/columns))
+            readonly property real dialSize: Math.min(width-14,Math.max(156,height-48-rows*76))
+            Rectangle {
+                anchors.fill: parent; anchors.margins: 2
+                color: "#30313e"; border.color: "#565767"
+            }
+            Dial {
+                id: globe
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 7; width: instrument.dialSize; height: width
+                readonly property var reading: Clock.clock(root.now,root.offset(face.selected[1]),root.offset("Europe/London"))
+                city: face.selected[0]
+                timeText: reading[0]
+                offsetText: reading[1]
+                latitude: face.location.length ? face.location[0] : 18
+                longitude: face.location.length ? face.location[1] : root.offset(face.selected[1])/240
+                located: face.location.length === 2
+                hour: face.zoneHour(face.selected)
+                markers: root.cities.map(function(c){return face.zoneHour(c)})
+                Behavior on longitude { NumberAnimation { duration: 380; easing.type: Easing.InOutQuad } }
+                Behavior on latitude { NumberAnimation { duration: 380; easing.type: Easing.InOutQuad } }
+            }
+            Action {
+                x: 10; y: 10; text: "Edit"
+                onClicked: face.editing = true
+            }
+            Action {
+                x: parent.width-width-10; y: 10; text: "+"; Accessible.name: "Add city"
+                onClicked: face.beginAdd()
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: globe.y + globe.height + 3
+                text: "W O R L D    T I M E"
+                color: "#bbbcca"; font.family:"Hack"; font.pixelSize:11; font.bold:true
+            }
+            GridView {
+                id: bank
+                anchors { left:parent.left; right:parent.right; margins:10 }
+                y: globe.y+globe.height+24
+                height: Math.max(0,parent.height-y-10)
+                clip: true
+                cellWidth: width/instrument.columns
+                cellHeight: Math.min(100,Math.max(69,height/Math.max(1,instrument.rows)))
+                model: root.cities.length-1
+                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                delegate: Item {
+                    width: bank.cellWidth; height: bank.cellHeight
+                    readonly property int cityIndex: index < face.focusCity ? index : index+1
+                    readonly property var city: root.cities[cityIndex] || face.selected
+                    readonly property var reading: Clock.clock(root.now,root.offset(city[1]),root.offset("Europe/London"))
+                    readonly property bool day: face.zoneHour(city)>=6 && face.zoneHour(city)<18
+                    Rectangle {
+                        anchors.fill:parent; anchors.margins:2
+                        color: touch.containsMouse ? "#392b55" : "#14151e"
+                        border.color:"#0b0b12"
+                        Rectangle {anchors.bottom:parent.bottom; width:parent.width; height:1; color:"#616271"}
+                        Rectangle {anchors.right:parent.right; height:parent.height; width:1; color:"#616271"}
+                    }
+                    Column {
+                        width: parent.width-12
+                        anchors.centerIn:parent
+                        Text {
+                            width: parent.width; text:city[0]
+                            horizontalAlignment: Text.AlignHCenter; color:"#efedf8"
+                            font.family:"Noto Sans"; font.pixelSize:14; font.bold:true
+                            fontSizeMode:Text.Fit; minimumPixelSize:11; elide:Text.ElideRight
+                        }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text:reading[0]; color: day ? "#ffda90" : "#bcaaff"
+                            font.family:"Hack"; font.pixelSize:Math.min(26,bank.cellWidth*.205)
+                        }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text:reading[1].replace("Yesterday","Yest.").replace("Tomorrow","Tom.")
+                            color:"#b1afc1";font.pixelSize:10; font.family:"Hack"
+                        }
+                    }
+                    MouseArea {
+                        id:touch
+                        anchors.fill:parent; hoverEnabled:true
+                        cursorShape:Qt.PointingHandCursor
+                        onClicked: face.focusCity=cityIndex
+                        Accessible.name:city[0]+" "+reading[0]
+                    }
+                }
+            }
+        }
         RowLayout {
             id: header
+            visible: face.editing || face.adding
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: face.pad }
             spacing: 8
             Text {
@@ -106,23 +224,17 @@ Item {
             }
             Action {
                 text: face.adding ? "Cancel" : face.editing ? "Done" : "Edit"
-                onClicked: if (face.adding) face.adding = false; else face.editing = !face.editing
+                onClicked: if (face.adding) face.adding = false; else {face.focusCity = 0; face.editing = false}
             }
             Action {
                 text: "+"; Accessible.name: "Add city"
                 visible: !face.adding
-                onClicked: {
-                    face.adding = true
-                    face.custom = !Directory.places.length
-                    search.clear()
-                    nickname.clear()
-                    search.forceActiveFocus()
-                }
+                onClicked: face.beginAdd()
             }
         }
         ListView {
             id: citiesList
-            visible: !face.adding
+            visible: face.editing && !face.adding
             anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom; margins: face.pad }
             clip: true
             model: root.cities
@@ -217,7 +329,7 @@ Item {
                         color: enabled ? "#fafaff" : "#81818c"; elide: Text.ElideRight
                     }
                     background: Rectangle { color: parent.hovered ? "#7532db" : "transparent" }
-                    onClicked: face.addCity(modelData[0],modelData[1])
+                    onClicked: face.addCity(modelData[0],modelData[1],modelData.slice(3,5))
                 }
                 Text {
                     visible: places.count === 0

@@ -19,7 +19,7 @@ def visit(node, region=(), zone=None):
         if zone == "America/Godthab":
             zone = "America/Nuuk"
         if (Path("/usr/share/zoneinfo")/zone).is_file():
-            cities.append((name, zone, ", ".join(reversed(region))))
+            cities.append((name, zone, ", ".join(reversed(region)), *map(float, node.findtext("coordinates", "").split())))
     for child in node:
         if child.tag in ("region", "country", "state", "city"):
             visit(child, region, zone)
