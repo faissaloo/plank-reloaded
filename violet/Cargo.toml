@@ -14,7 +14,12 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
-x11rb = { version = "0.13", optional = true }
+x11rb = { version = "0.13", features = ["shape"] }
 
-[features]
-x11 = ["dep:x11rb"]
+fontdue = "0.9"
+serde = { version="1", features=["derive"] }
+serde_json = "1"
+bytemuck = "1"
+live-icons = {path="live-icons"}
+[workspace]
+members=["live-icons"]

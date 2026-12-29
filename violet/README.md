@@ -4,29 +4,32 @@
 
 Violet is a Rust implementation of the bottom launcher in the Violet KDE concept. It lives alongside the Vala dock in this local fork of [Plank Reloaded](https://github.com/zquestz/plank-reloaded) at upstream commit `051f98b`. It follows Plank’s pinned item, hover zoom and running indicator model and reads a subset of its launcher format. The original Meson build still builds the X11 dock. Violet has its own Cargo build.
 
-## Run on Plasma Wayland
+## Build and run
 
-Use a current stable Rust toolchain, libwayland-client, libwayland-egl, EGL and a driver supporting OpenGL ES 3. The compositor must provide wlr-layer-shell. From this directory run
-
-```sh
-cargo build --release --locked
-./target/release/violet-dock
-```
-
-The executable embeds the icons and shaders. It logs the GLES renderer at startup. A name like llvmpipe means the driver is rendering in software. Press Ctrl+C to quit. The dock reserves space at the bottom of one compositor-selected output and leaves the keyboard alone. An existing bottom panel can affect placement.
-
-To make the application available in Plasma’s menu, optionally install both files for your user with `~/.local/bin` on the desktop session’s PATH.
+Use a current stable Rust toolchain, EGL and OpenGL ES 3. The same binary chooses Wayland when a Wayland socket is advertised and X11 when only DISPLAY is available. Wayland requires libwayland-client, libwayland-egl and wlr-layer-shell. X11 needs a composited desktop with an ARGB visual and Shape. The menus use Hack or DejaVu Sans Mono. GIO launches desktop files. KRunner and Dolphin handle the launcher and trash.
 
 ```sh
+cargo build --workspace --release --locked
 install -Dm755 target/release/violet-dock ~/.local/bin/violet-dock
+install -Dm755 target/release/live-icon ~/.local/bin/live-icon
 install -Dm644 violet-dock.desktop ~/.local/share/applications/violet-dock.desktop
+~/.local/bin/violet-dock
 ```
 
-The desktop entry declares the Plasma window management interface. If KWin exposes version 13 or later, a light marks matching pinned apps. Left-click requests activation or minimizes the active window. Middle-click always launches. Without that interface the dock logs launcher mode and both buttons launch. Matching uses the desktop ID or its final component. Multiple windows share one pin. Unpinned windows, drag reordering, auto-hide, docklets and Plank’s preference UI are outside this version.
+The renderer is logged at startup. A name like llvmpipe indicates software rendering. Use one instance per session. The dock uses the bottom of one compositor-selected Wayland output or the combined X screen. Restart after X11 monitor layout changes.
 
-## Optional X11 session support
+## Controls
 
-Build with `cargo build --release --locked --features x11` to include both backends. Install as above. When DISPLAY is set and no Wayland socket is specified, Violet opens a transparent X11 dock window at the bottom center of the X screen. Both click buttons launch in this mode. Running indicators and window activation require Plasma Wayland. Restart after changing the monitor layout.
+* Click an icon to launch, focus or minimize it. Middle-click requests another launch. Right-click to pick a window, minimize, close, pin or unpin. X11 uses EWMH. Plasma Wayland requires the compositor to expose org_kde_plasma_window_management v13 or newer. Other Wayland sessions have launcher mode. Matching uses the desktop ID, its short name or StartupWMClass.
+* Drag pins to reorder. Release outside the shelf when the removal cue appears to unpin. The original file stays put. A running app can still appear until it exits. Drag the right divider vertically to resize.
+* Drop local desktop files, folders or documents from a file manager. Applications go before the divider. Files and folders go after it. Click a folder to browse its contents and subfolders. Middle-click opens it directly. File entries in stacks reveal their location in Dolphin. Dropping a file pins a reference without moving or launching it.
+* Right-click → Dock settings offers size, magnification, front thickness, reflection strength, RGB colour, auto-hide and running apps. The default shelf is opaque #42434C. Preferences and the pin order are saved in `$XDG_CONFIG_HOME/violet-dock/settings.json`, normally under ~/.config.
+* Launch animation offers Bounce, Backflip, Spin, Jelly and Tumble. Drag Intensity to preview without launching. Zero disables launch motion. Turns start at 45% and double at 95%. The Animate icons switch controls motion globally.
+* Removal animation offers Puff, Disintegrate, Explosion, Glitch, Fire and None. Choosing an effect previews it beside the menu.
+
+## Live icons
+
+See [live-icons](live-icons/README.md) for the reusable Rust crate, GLB profile and installation commands. The dock loads installed models and renders poses into depth-buffered GPU textures for both the upright view and the reflection. It falls back to PNGs when no model is available. Mesh rotations and deformation require a model. Blender sources, generated models and application mappings are maintained in the separate Violet theme project.
 
 ## Pins
 
@@ -45,6 +48,6 @@ Run `./target/release/violet-dock kate.dockitem`. The supported launcher value i
 
 The GLES vertex shader projects a receding deck above a separate front lip. The fragment shader shades the bevel, shadows and fading mirrored textures. Icons use premultiplied alpha and mipmaps. Wayland frame callbacks drive zoom transitions. The dock sleeps on the event queue when idle.
 
-Run `cargo test --locked` and `cargo clippy --all-targets --locked -- -D warnings`. The preview was captured under headless Sway with Mesa llvmpipe. To check the Plasma integration, launch a pinned app, check its light, then click twice to minimize and restore it.
+Run `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`. The preview was captured under headless Sway with Mesa llvmpipe. To check the Plasma integration, launch a pinned app, check its light, then click twice to minimize and restore it.
 
 Code is GPL-3.0-or-later. The Violet artwork is copied from the theme’s icons and controls. The Ubuntu Circle of Friends belongs to Canonical. KMail and Spectacle incorporate cropped, perspective-mapped Ubuntu wallpaper photographs, Clouds by Tibor Mokánszki and Northan lights by Hajime Mizuno, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The same license applies to those adaptations. See the theme README for further credits.

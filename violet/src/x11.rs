@@ -1,13 +1,14 @@
-//! Optional X11 launcher window. The renderer and hit testing are shared with Wayland.
-use crate::{Dock, HEIGHT, Layout, Pin, Renderer};
+//! X11 dock window and EWMH task controls. The renderer and hit testing are shared with Wayland.
+use crate::{Dock, HEIGHT, Renderer, Request, Task};
 use anyhow::{Context, Result};
+use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::{
     connection::Connection,
     protocol::{Event, xproto::*},
     wrapper::ConnectionExt as _,
 };
 
-pub fn run(pins: Vec<Pin>) -> Result<()> {
+pub fn run(mut dock: Dock) -> Result<()> {
     let (c, screen) = x11rb::connect(None)?;
     let root = &c.setup().roots[screen];
     let visual = root
@@ -17,9 +18,8 @@ pub fn run(pins: Vec<Pin>) -> Result<()> {
         .flat_map(|d| &d.visuals)
         .find(|v| v.class == VisualClass::TRUE_COLOR)
         .context("X11 needs an ARGB visual")?;
-    let width = Layout::new(root.width_in_pixels.into(), pins.len())
-        .width
-        .ceil() as i32;
+    let width = i32::from(root.width_in_pixels);
+    dock.width = width;
     let x = (i32::from(root.width_in_pixels) - width) / 2;
     let y = i32::from(root.height_in_pixels) - HEIGHT;
     let map = c.generate_id()?;
@@ -108,78 +108,304 @@ pub fn run(pins: Vec<Pin>) -> Result<()> {
         AtomEnum::CARDINAL,
         &[u32::MAX],
     )?;
-    let h = (101. * Layout::new(width, pins.len()).scale).ceil() as u32;
-    c.change_property32(
-        replace,
-        id,
-        atom("_NET_WM_STRUT_PARTIAL")?,
-        AtomEnum::CARDINAL,
-        &[
-            0,
-            0,
-            0,
-            h,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            x as u32,
-            (x + width - 1) as u32,
-        ],
-    )?;
     let close = atom("WM_DELETE_WINDOW")?;
     c.change_property32(replace, id, atom("WM_PROTOCOLS")?, AtomEnum::ATOM, &[close])?;
-    c.map_window(id)?.check()?;
-    let renderer = Renderer::x11(id, &pins)?;
-    let layout = Layout::new(width, pins.len());
-    let running = vec![false; pins.len()];
-    let mut dock = Dock {
-        zoom: vec![0.; pins.len()],
-        pins,
-        dirty: true,
-        ..Default::default()
+    let strut = atom("_NET_WM_STRUT_PARTIAL")?;
+    let clients = atom("_NET_CLIENT_LIST")?;
+    let active = atom("_NET_ACTIVE_WINDOW")?;
+    let state = atom("_NET_WM_STATE")?;
+    let skip = atom("_NET_WM_STATE_SKIP_TASKBAR")?;
+    let hidden = atom("_NET_WM_STATE_HIDDEN")?;
+    let title = atom("_NET_WM_NAME")?;
+    let desktop = atom("_KDE_NET_WM_DESKTOP_FILE")?;
+    let minimize = atom("WM_CHANGE_STATE")?;
+    let quit = atom("_NET_CLOSE_WINDOW")?;
+    let enter = atom("XdndEnter")?;
+    let position = atom("XdndPosition")?;
+    let leave = atom("XdndLeave")?;
+    let drop_msg = atom("XdndDrop")?;
+    let finished = atom("XdndFinished")?;
+    let status = atom("XdndStatus")?;
+    let types = atom("XdndTypeList")?;
+    let selection = atom("XdndSelection")?;
+    let payload = atom("_VIOLET_DROP")?;
+    let copy = atom("XdndActionCopy")?;
+    let uri = atom("text/uri-list")?;
+    c.change_property32(replace, id, atom("XdndAware")?, AtomEnum::ATOM, &[5])?;
+    let mut source = 0;
+    let mut accepts = false;
+    let respond = |w, kind, data: [u32; 5]| -> Result<()> {
+        c.send_event(
+            false,
+            w,
+            EventMask::NO_EVENT,
+            ClientMessageEvent::new(32, w, kind, data),
+        )?;
+        c.flush()?;
+        Ok(())
     };
-    loop {
+    let font = c.generate_id()?;
+    c.open_font(font, b"cursor")?;
+    let cursor = |glyph| -> Result<u32> {
+        let ptr = c.generate_id()?;
+        c.create_glyph_cursor(
+            ptr,
+            font,
+            font,
+            glyph,
+            glyph + 1,
+            0,
+            0,
+            0,
+            65535,
+            65535,
+            65535,
+        )?;
+        Ok(ptr)
+    };
+    let hand = cursor(60)?;
+    let drag = cursor(52)?;
+    let resize = cursor(116)?;
+    let mut current = 0;
+    let watch = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+    c.change_window_attributes(root.root, &watch)?;
+    // Constrain input before mapping the transparent surface.
+    c.shape_rectangles(SO::SET, SK::INPUT, ClipOrdering::UNSORTED, id, 0, 0, &[])?;
+    c.map_window(id)?.check()?;
+    let mut renderer = Renderer::x11(id)?;
+    let mut previous = None;
+    let mut refresh = true;
+    let prop = |w: u32, a: u32| {
+        c.get_property(false, w, a, AtomEnum::ANY, 0, 4096)
+            .ok()?
+            .reply()
+            .ok()
+    };
+    let words = |w, a| -> Vec<u32> {
+        prop(w, a)
+            .and_then(|r| Some(r.value32()?.collect()))
+            .unwrap_or_default()
+    };
+    let text = |w, a| {
+        prop(w, a)
+            .map(|p| {
+                String::from_utf8_lossy(&p.value)
+                    .trim_end_matches('\0')
+                    .to_string()
+            })
+            .unwrap_or_default()
+    };
+    while !dock.closed {
+        if refresh {
+            refresh = false;
+            let focus = words(root.root, active).first().copied();
+            dock.tasks.clear();
+            for key in words(root.root, clients) {
+                if key == id {
+                    continue;
+                }
+                let flags = words(key, state);
+                if flags.contains(&skip) {
+                    continue;
+                }
+                let mut app = text(key, desktop);
+                app = app
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches(".desktop")
+                    .to_owned();
+                if app.is_empty() {
+                    app = text(key, AtomEnum::WM_CLASS.into())
+                        .rsplit('\0')
+                        .next()
+                        .unwrap_or_default()
+                        .into();
+                }
+                if app.is_empty() {
+                    continue;
+                }
+                let _ = c.change_window_attributes(key, &watch)?.check();
+                dock.tasks.push(Task {
+                    key,
+                    id: app,
+                    title: text(key, title),
+                    active: focus == Some(key),
+                    minimized: flags.contains(&hidden),
+                });
+            }
+            dock.dirty = true;
+        }
         let event = if dock.dirty {
             c.poll_for_event()?
         } else {
             Some(c.wait_for_event()?)
         };
         match event {
+            Some(Event::PropertyNotify(e))
+                if [clients, active, state, title, desktop].contains(&e.atom) =>
+            {
+                refresh = true
+            }
             Some(Event::Expose(_)) => dock.dirty = true,
-            Some(Event::EnterNotify(e)) => {
-                dock.point(layout.hit(e.event_x.into(), e.event_y.into()))
+            Some(Event::EnterNotify(e)) => dock.motion(e.event_x.into(), e.event_y.into()),
+            Some(Event::MotionNotify(e)) => dock.motion(e.event_x.into(), e.event_y.into()),
+            // KWin's passive click grab generates a synthetic leave/enter
+            // pair. Only a physical exit can dismiss a popup.
+            Some(Event::LeaveNotify(e))
+                if e.mode == NotifyMode::NORMAL
+                    && !(dock.menu.is_some()
+                        && (0..width).contains(&i32::from(e.event_x))
+                        && (0..HEIGHT).contains(&i32::from(e.event_y)))
+                    && dock.slider.is_none()
+                    && dock.pressed.is_none()
+                    && dock.resize.is_none()
+                    && dock.incoming.is_none() =>
+            {
+                dock.leave()
             }
-            Some(Event::MotionNotify(e)) => {
-                dock.point(layout.hit(e.event_x.into(), e.event_y.into()))
-            }
-            Some(Event::LeaveNotify(_)) => {
-                dock.point(None);
-                dock.pressed = None;
-            }
-            Some(Event::ButtonPress(e)) if matches!(e.detail, 1 | 2) => {
-                dock.pressed = layout
-                    .hit(e.event_x.into(), e.event_y.into())
-                    .map(|i| (i, e.detail.into()));
+            Some(Event::ButtonPress(e)) => {
+                dock.motion(e.event_x.into(), e.event_y.into());
+                dock.button(e.detail.into(), true)
             }
             Some(Event::ButtonRelease(e)) => {
-                if let Some((i, b)) = dock.pressed.take()
-                    && b == u32::from(e.detail)
-                    && layout.hit(e.event_x.into(), e.event_y.into()) == Some(i)
-                {
-                    dock.pins[i].launch();
+                dock.motion(e.event_x.into(), e.event_y.into());
+                dock.button(e.detail.into(), false)
+            }
+            Some(Event::ClientMessage(e)) if e.type_ == enter => {
+                let data = e.data.as_data32();
+                source = data[0];
+                accepts = if data[1] & 1 != 0 {
+                    words(source, types).contains(&uri)
+                } else {
+                    data[2..].contains(&uri)
+                };
+            }
+            Some(Event::ClientMessage(e))
+                if e.type_ == position && e.data.as_data32()[0] == source =>
+            {
+                let packed = e.data.as_data32()[2];
+                if accepts {
+                    dock.drag_enter(
+                        (packed >> 16) as i16 as f32,
+                        (packed as i16 as i32 - y) as f32,
+                    )
+                }
+                respond(
+                    source,
+                    status,
+                    [
+                        id,
+                        2 | u32::from(accepts),
+                        0,
+                        0,
+                        if accepts { copy } else { 0 },
+                    ],
+                )?;
+            }
+            Some(Event::ClientMessage(e)) if e.type_ == leave => {
+                source = 0;
+                dock.drag_end();
+            }
+            Some(Event::ClientMessage(e))
+                if e.type_ == drop_msg && e.data.as_data32()[0] == source =>
+            {
+                if accepts {
+                    c.convert_selection(id, selection, uri, payload, e.data.as_data32()[2])?;
+                    c.flush()?;
+                } else {
+                    respond(source, finished, [id, 0, 0, 0, 0])?;
                 }
             }
+            Some(Event::SelectionNotify(e)) if e.selection == selection && source != 0 => {
+                let ok = e.property == payload
+                    && c.get_property(true, id, payload, uri, 0, 262144)?
+                        .reply()
+                        .is_ok_and(|reply| reply.bytes_after == 0 && dock.drop_bytes(&reply.value));
+                respond(
+                    source,
+                    finished,
+                    [id, u32::from(ok), if ok { copy } else { 0 }, 0, 0],
+                )?;
+                source = 0;
+                dock.drag_end();
+            }
             Some(Event::ClientMessage(e)) if e.data.as_data32()[0] == close => break,
-            Some(Event::DestroyNotify(_)) => break,
-            Some(Event::Error(e)) => anyhow::bail!("{e:?}"),
+            Some(Event::DestroyNotify(e)) if e.window == id => break,
+            Some(Event::Error(e)) => eprintln!("X11: {e:?}"),
             None => {
                 dock.animate();
-                renderer.draw(width, 1, &dock.pins, &dock.zoom, &running)?;
+                let rect = dock.region();
+                if previous != Some(rect) {
+                    let (left, top, w, h, reserve) = rect;
+                    c.shape_rectangles(
+                        SO::SET,
+                        SK::INPUT,
+                        ClipOrdering::UNSORTED,
+                        id,
+                        0,
+                        0,
+                        &[Rectangle {
+                            x: left as i16,
+                            y: top as i16,
+                            width: w as u16,
+                            height: h as u16,
+                        }],
+                    )?;
+                    c.change_property32(
+                        replace,
+                        id,
+                        strut,
+                        AtomEnum::CARDINAL,
+                        &[
+                            0,
+                            0,
+                            0,
+                            reserve as u32,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            width as u32 - 1,
+                        ],
+                    )?;
+                    previous = Some(rect);
+                    c.flush()?;
+                }
+                renderer.draw(&dock)?;
             }
             _ => {}
+        }
+        let next = if dock.divider() {
+            resize
+        } else if dock.dragged {
+            drag
+        } else if dock.hand() {
+            hand
+        } else {
+            0
+        };
+        if next != current {
+            c.change_window_attributes(id, &ChangeWindowAttributesAux::new().cursor(next))?;
+            current = next;
+            c.flush()?;
+        }
+        if let Some((key, request)) = dock.request.take() {
+            let (kind, data) = match request {
+                Request::Activate => (active, [2, 0, 0, 0, 0]),
+                Request::Minimize => (minimize, [3, 0, 0, 0, 0]),
+                Request::Close => (quit, [0, 2, 0, 0, 0]),
+            };
+            c.send_event(
+                false,
+                root.root,
+                EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT,
+                ClientMessageEvent::new(32, key, kind, data),
+            )?;
+            c.flush()?;
         }
     }
     Ok(())

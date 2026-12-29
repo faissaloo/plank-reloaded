@@ -5,7 +5,13 @@ use std::{
     process::Command,
 };
 
+#[derive(Clone)]
 pub struct Pin {
+    pub bookmark: bool,
+    pub icon: String,
+    pub label: String,
+    pub class: String,
+    pub transient: bool,
     pub name: String,
     pub png: &'static [u8],
     pub margin: f32,
@@ -48,9 +54,43 @@ fn launcher(text: &str) -> Option<&str> {
     None
 }
 
-fn pin(name: &str, desktop: Option<PathBuf>) -> Result<Pin> {
-    let (png, margin) = art(name).context("unknown Violet icon")?;
+pub fn pin(name: &str, desktop: Option<PathBuf>) -> Result<Pin> {
+    let (png, margin) = art(name).unwrap_or_else(|| art("start-here").unwrap());
+    let bookmark = desktop
+        .as_ref()
+        .is_some_and(|p| p.extension().is_none_or(|e| e != "desktop") || p.is_dir());
+    let data = desktop
+        .as_ref()
+        .filter(|_| !bookmark)
+        .and_then(|p| fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let field = |prefix: &str| data.lines().find_map(|s| s.strip_prefix(prefix));
+    let icon = field("Icon=").unwrap_or(name).to_string();
+    let label = field("Name=")
+        .unwrap_or(match name {
+            "start-here" => "KRunner",
+            "trash" => "Trash",
+            _ => name,
+        })
+        .to_string();
+    let class = field("StartupWMClass=").unwrap_or_default().to_string();
+    let label = if bookmark {
+        desktop
+            .as_ref()
+            .unwrap()
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string()
+    } else {
+        label
+    };
     Ok(Pin {
+        bookmark,
+        icon,
+        label,
+        class,
+        transient: false,
         name: name.into(),
         png,
         margin,
@@ -103,20 +143,60 @@ pub fn load() -> Result<Vec<Pin>> {
 }
 
 impl Pin {
-    pub fn matches(&self, id: &str) -> bool {
+    pub fn id(&self) -> String {
+        if self.bookmark {
+            return self.desktop.as_ref().unwrap().to_string_lossy().to_string();
+        }
         self.desktop
             .as_ref()
             .and_then(|p| p.file_stem()?.to_str())
-            .is_some_and(|stem| {
-                stem.eq_ignore_ascii_case(id)
-                    || stem.rsplit('.').next().unwrap().eq_ignore_ascii_case(id)
-            })
+            .unwrap_or(&self.name)
+            .to_owned()
+    }
+    pub fn fallback(&self) -> Result<image::RgbaImage> {
+        if art(&self.name).is_none() {
+            for dir in live_icons::data_dirs() {
+                for sub in [
+                    "icons/Violet/256x256/apps",
+                    "icons/hicolor/256x256/apps",
+                    "icons/hicolor/128x128/apps",
+                    "icons/hicolor/64x64/apps",
+                    "icons/hicolor/48x48/apps",
+                    "pixmaps",
+                ] {
+                    let p = if self.icon.starts_with('/') {
+                        PathBuf::from(&self.icon)
+                    } else {
+                        dir.join(sub).join(format!("{}.png", self.icon))
+                    };
+                    if let Ok(icon) = image::open(p) {
+                        return Ok(icon.into_rgba8());
+                    }
+                }
+            }
+        }
+        Ok(image::load_from_memory(self.png)?.into_rgba8())
+    }
+    pub fn matches(&self, id: &str) -> bool {
+        if self.bookmark || id.is_empty() {
+            return false;
+        }
+        self.class.eq_ignore_ascii_case(id)
+            || self
+                .desktop
+                .as_ref()
+                .and_then(|p| p.file_stem()?.to_str())
+                .is_some_and(|stem| {
+                    stem.eq_ignore_ascii_case(id)
+                        || stem.rsplit('.').next().unwrap().eq_ignore_ascii_case(id)
+                })
     }
     pub fn launch(&self) {
         let mut cmd = match &self.desktop {
             Some(path) => {
                 let mut c = Command::new("gio");
-                c.arg("launch").arg(path);
+                c.arg(if self.bookmark { "open" } else { "launch" })
+                    .arg(path);
                 c
             }
             None if self.name == "trash" => {
@@ -151,4 +231,43 @@ fn read_plank() {
         Some("/opt/kate.desktop")
     );
     assert_eq!(launcher("[Other]\nLauncher=/foo"), None);
+}
+
+pub fn catalog() -> Vec<Pin> {
+    let mut seen = std::collections::HashSet::new();
+    let mut apps = vec![];
+    for dir in live_icons::data_dirs() {
+        for file in fs::read_dir(dir.join("applications"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let path = file.path();
+            if path.extension().is_none_or(|e| e != "desktop") {
+                continue;
+            }
+            let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !seen.insert(id.to_owned()) || id == "violet-dock" {
+                continue;
+            }
+            let Ok(data) = fs::read_to_string(&path) else {
+                continue;
+            };
+            if !data.contains("Type=Application")
+                || data
+                    .lines()
+                    .any(|s| matches!(s, "Hidden=true" | "NoDisplay=true"))
+            {
+                continue;
+            }
+            let name = id.strip_prefix("org.kde.").unwrap_or(id);
+            if let Ok(pin) = pin(name, Some(path.clone())) {
+                apps.push(pin)
+            }
+        }
+    }
+    apps.sort_by_cached_key(|p| p.label.to_lowercase());
+    apps
 }

@@ -1,6 +1,10 @@
+mod drop;
+mod models;
 mod pins;
+mod ui;
+use ui::{Launch, Menu, Request, Settings, Task};
 mod render;
-#[cfg(feature = "x11")]
+
 mod x11;
 use anyhow::{Context, Result};
 use pins::Pin;
@@ -28,6 +32,30 @@ delegate_noop!(Dock: ignore WpCursorShapeDeviceV1);
 
 #[derive(Default)]
 struct Dock {
+    prefs: Settings,
+    slider: Option<ui::Slider>,
+    context_held: bool,
+    apps: Vec<Pin>,
+    tasks: Vec<Task>,
+    files: Vec<std::path::PathBuf>,
+    request: Option<(u32, Request)>,
+    menu: Option<Menu>,
+    launch: Option<Launch>,
+    departure: Option<ui::Departure>,
+    last_frame: Option<std::time::Instant>,
+    stack: Vec<(std::path::PathBuf, usize)>,
+    pose: [f32; 4],
+    bounce: Option<(usize, f32)>,
+    inside: bool,
+    dragged: bool,
+    origin: (f32, f32),
+    resize: Option<(f32, u32)>,
+    shifts: std::collections::HashMap<String, (f32, f32)>,
+    incoming: Option<usize>,
+    offer: Option<wayland_client::protocol::wl_data_offer::WlDataOffer>,
+    transfer: Option<drop::Transfer>,
+    xy: (f32, f32),
+    serial: u32,
     pins: Vec<Pin>,
     zoom: Vec<f32>,
     hover: Option<usize>,
@@ -46,56 +74,16 @@ struct Window {
     handle: win::OrgKdePlasmaWindow,
     id: String,
     flags: u32,
+    title: String,
 }
-impl Dock {
-    fn window(&self, i: usize) -> Option<&Window> {
-        self.windows
-            .iter()
-            .filter(|w| w.flags & 0x1000 == 0 && self.pins[i].matches(&w.id))
-            .max_by_key(|w| w.flags & 1)
-    }
-    fn click(&self, i: usize, button: u32) {
-        if button == 0x110
-            && let Some(w) = self.window(i)
-        {
-            // Plasma active and minimized flags
-            if w.flags & 1 != 0 {
-                w.handle.set_state(2, 2)
-            } else {
-                w.handle.set_state(3, 1)
-            }
-        } else {
-            self.pins[i].launch()
-        }
-    }
-    fn point(&mut self, hit: Option<usize>) {
-        if self.hover != hit {
-            self.hover = hit;
-            self.dirty = true;
-        }
-    }
-    fn animate(&mut self) {
-        self.dirty = false;
-        for (i, z) in self.zoom.iter_mut().enumerate() {
-            let target = if self.hover == Some(i) { 1. } else { 0. };
-            *z += (target - *z) * 0.35;
-            if (target - *z).abs() < 0.01 {
-                *z = target
-            } else {
-                self.dirty = true
-            }
-        }
-    }
-}
-
 fn main() -> Result<()> {
-    let pins = pins::load()?;
-    #[cfg(feature = "x11")]
+    let mut dock = Dock::init(pins::load()?);
+
     if std::env::var_os("WAYLAND_DISPLAY").is_none()
         && std::env::var_os("WAYLAND_SOCKET").is_none()
         && std::env::var_os("DISPLAY").is_some()
     {
-        return x11::run(pins);
+        return x11::run(dock);
     }
     let conn = Connection::connect_to_env().context("Run Violet in a Wayland session")?;
     let (globals, mut queue) = registry_queue_init::<Dock>(&conn)?;
@@ -105,6 +93,14 @@ fn main() -> Result<()> {
         .bind(q, 1..=4, ())
         .context("compositor needs wlr-layer-shell")?;
     let _seat: wl_seat::WlSeat = globals.bind(q, 1..=8, ())?;
+    let _drag_device = globals
+        .bind::<wayland_client::protocol::wl_data_device_manager::WlDataDeviceManager, _, _>(
+            q,
+            3..=3,
+            (),
+        )
+        .ok()
+        .map(|m| m.get_data_device(&_seat, q, ()));
     let manager = globals.bind::<wm::OrgKdePlasmaWindowManagement, _, _>(q, 13..=16, ());
     if manager.is_err() {
         eprintln!("Plasma window management unavailable. Launcher mode.")
@@ -123,43 +119,47 @@ fn main() -> Result<()> {
     layer.set_exclusive_zone(0);
     layer.set_keyboard_interactivity(layer::KeyboardInteractivity::None);
     surface.commit();
-    let mut dock = Dock {
-        zoom: vec![0.; pins.len()],
-        pins,
-        scale: 1,
-        cursors: globals.bind(q, 1..=1, ()).ok(),
-        ..Default::default()
-    };
-    let renderer = Renderer::new(&conn, &surface, &dock.pins)?;
+    dock.cursors = globals.bind(q, 1..=1, ()).ok();
+    let mut renderer = Renderer::new(&conn, &surface)?;
     let mut geometry = None;
     loop {
         queue.blocking_dispatch(&mut dock)?;
+        dock.receive();
         if dock.closed {
             break;
+        }
+        if let Some((key, request)) = dock.request.take()
+            && let Some(w) = dock
+                .windows
+                .iter()
+                .find(|w| w.handle.id().protocol_id() == key)
+        {
+            match request {
+                Request::Activate => w.handle.set_state(3, 1),
+                Request::Minimize => w.handle.set_state(2, 2),
+                Request::Close => w.handle.close(),
+            }
         }
         if dock.width <= 0 || dock.waiting || !dock.dirty {
             continue;
         }
-        if geometry != Some((dock.width, dock.scale)) {
-            let l = Layout::new(dock.width, dock.pins.len());
+        dock.animate();
+        let bounds = dock.region();
+        if geometry != Some((bounds, dock.scale)) {
+            let (x, y, w, h, reserve) = bounds;
             let region = compositor.create_region(q, ());
-            let h = (101. * l.scale).ceil() as i32;
-            region.add(l.left as i32, HEIGHT - h, l.width.ceil() as i32, h);
+            region.add(x, y, w, h);
             surface.set_input_region(Some(&region));
             region.destroy();
             surface.set_buffer_scale(dock.scale);
-            layer.set_exclusive_zone(h);
-            geometry = Some((dock.width, dock.scale));
+            layer.set_exclusive_zone(reserve);
+            geometry = Some((bounds, dock.scale));
         }
-        dock.animate();
         if dock.dirty {
             surface.frame(q, ());
-            dock.waiting = true
+            dock.waiting = true;
         }
-        let running: Vec<_> = (0..dock.pins.len())
-            .map(|i| dock.window(i).is_some())
-            .collect();
-        renderer.draw(dock.width, dock.scale, &dock.pins, &dock.zoom, &running)?;
+        renderer.draw(&dock)?;
     }
     Ok(())
 }
@@ -250,7 +250,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for Dock {
                 if p.version() >= 3 {
                     p.release()
                 }
-                d.point(None);
+                d.leave();
                 d.pressed = None;
             }
         }
@@ -266,10 +266,8 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Dock {
         _: &QueueHandle<Self>,
     ) {
         use wl_pointer::{ButtonState::*, Event::*};
-        if let Enter { serial, .. } = e
-            && let Some(c) = &d.cursor
-        {
-            c.set_shape(serial, Shape::Pointer);
+        if let Enter { serial, .. } = e {
+            d.serial = serial
         }
         match e {
             Enter {
@@ -281,30 +279,41 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Dock {
                 surface_x: x,
                 surface_y: y,
                 ..
-            } => d.point(Layout::new(d.width, d.pins.len()).hit(x, y)),
+            } => d.motion(x as f32, y as f32),
             Leave { .. } => {
-                d.point(None);
-                d.pressed = None
+                d.serial = 0;
+                d.leave()
             }
             Button {
                 button,
-                state: WEnum::Value(Pressed),
+                state: WEnum::Value(state),
                 ..
-            } if matches!(button, 0x110 | 0x112) => d.pressed = d.hover.map(|i| (i, button)),
-            Button {
-                button,
-                state: WEnum::Value(Released),
-                ..
-            } => {
-                if let Some(i) = d.hover
-                    && d.pressed.take() == Some((i, button))
-                {
-                    d.click(i, button)
+            } => d.button(
+                match button {
+                    0x110 => 1,
+                    0x112 => 2,
+                    0x111 => 3,
+                    _ => return,
+                },
+                state == Pressed,
+            ),
+            _ => return,
+        }
+        if let Some(c) = &d.cursor
+            && d.serial != 0
+        {
+            c.set_shape(
+                d.serial,
+                if d.divider() {
+                    Shape::NsResize
+                } else if d.dragged {
+                    Shape::Grabbing
+                } else if d.hand() {
+                    Shape::Pointer
                 } else {
-                    d.pressed = None
-                }
-            }
-            _ => {}
+                    Shape::Default
+                },
+            );
         }
     }
 }
@@ -322,6 +331,7 @@ impl Dispatch<wm::OrgKdePlasmaWindowManagement, ()> for Dock {
                 handle: m.get_window_by_uuid(uuid, q, ()),
                 id: String::new(),
                 flags: 0,
+                title: String::new(),
             })
         }
     }
@@ -339,6 +349,7 @@ impl Dispatch<win::OrgKdePlasmaWindow, ()> for Dock {
             return;
         };
         match e {
+            win::Event::TitleChanged { title } => d.windows[i].title = title,
             win::Event::AppIdChanged { app_id } => d.windows[i].id = app_id,
             win::Event::StateChanged { flags } => d.windows[i].flags = flags,
             win::Event::Unmapped => {
@@ -347,6 +358,18 @@ impl Dispatch<win::OrgKdePlasmaWindow, ()> for Dock {
             }
             _ => return,
         }
+        d.tasks = d
+            .windows
+            .iter()
+            .filter(|w| w.flags & 0x1000 == 0)
+            .map(|w| Task {
+                key: w.handle.id().protocol_id(),
+                id: w.id.clone(),
+                title: w.title.clone(),
+                active: w.flags & 1 != 0,
+                minimized: w.flags & 2 != 0,
+            })
+            .collect();
         d.dirty = true;
     }
 }

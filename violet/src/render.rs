@@ -1,11 +1,15 @@
-use crate::pins::Pin;
+use crate::{
+    Dock,
+    models::{Icon, Studio},
+};
 use anyhow::{Context, Result, ensure};
 use glow::{self as gl, HasContext};
 use khronos_egl as egl;
+use std::collections::HashMap;
 use wayland_client::{Connection, Proxy, protocol::wl_surface::WlSurface};
 use wayland_egl::WlEglSurface;
 
-pub const HEIGHT: i32 = 128;
+pub const HEIGHT: i32 = 540;
 pub struct Layout {
     pub left: f32,
     pub width: f32,
@@ -13,9 +17,9 @@ pub struct Layout {
     pub centers: Vec<f32>,
 }
 impl Layout {
-    pub fn new(screen: i32, count: usize) -> Self {
+    pub fn new(screen: i32, count: usize, size: u32) -> Self {
         let natural = 82. * count as f32 + 98.;
-        let scale = (screen as f32 / natural).min(1.13);
+        let scale = (screen as f32 / natural).min(size as f32 / 76.);
         let width = natural * scale;
         let left = (screen as f32 - width) * 0.5;
         let centers = (0..count)
@@ -40,9 +44,7 @@ impl Layout {
     pub fn hit(&self, x: f64, y: f64) -> Option<usize> {
         let h = HEIGHT as f32 - y as f32;
         self.centers.iter().position(|c| {
-            (x as f32 - c).abs() < 41. * self.scale
-                && h >= 5. * self.scale
-                && h <= 110. * self.scale
+            (x as f32 - c).abs() < 41. * self.scale && h >= 0. && h <= 110. * self.scale
         })
     }
 }
@@ -55,35 +57,27 @@ pub struct Renderer {
     window: Option<WlEglSurface>,
     gl: gl::Context,
     program: gl::Program,
-    textures: Vec<gl::Texture>,
+    icons: HashMap<String, Icon>,
+    studio: Studio,
 }
 impl Renderer {
-    pub fn new(conn: &Connection, wl: &WlSurface, pins: &[Pin]) -> Result<Self> {
+    pub fn new(conn: &Connection, wl: &WlSurface) -> Result<Self> {
         ensure!(wayland_egl::is_available(), "missing libwayland-egl");
         let window = WlEglSurface::new(wl.id(), 1, 1)?;
         let native = window.ptr().cast_mut();
         // The Wayland connection and native window outlive EGL.
-        unsafe {
-            Self::init(
-                conn.backend().display_ptr().cast(),
-                native,
-                Some(window),
-                pins,
-            )
-        }
+        unsafe { Self::init(conn.backend().display_ptr().cast(), native, Some(window)) }
     }
 
-    #[cfg(feature = "x11")]
-    pub fn x11(id: u32, pins: &[Pin]) -> Result<Self> {
+    pub fn x11(id: u32) -> Result<Self> {
         // EGL opens the default X display and uses the mapped XID as a drawable.
-        unsafe { Self::init(egl::DEFAULT_DISPLAY, id as usize as *mut _, None, pins) }
+        unsafe { Self::init(egl::DEFAULT_DISPLAY, id as usize as *mut _, None) }
     }
 
     unsafe fn init(
         display_ptr: egl::NativeDisplayType,
         native: egl::NativeWindowType,
         window: Option<WlEglSurface>,
-        pins: &[Pin],
     ) -> Result<Self> {
         unsafe {
             let egl = egl::DynamicInstance::<egl::EGL1_4>::load_required()?;
@@ -123,61 +117,15 @@ impl Renderer {
                     .map_or(std::ptr::null(), |f| f as *const _)
             });
             eprintln!("Violet GLES: {}", gl.get_parameter_string(gl::RENDERER));
-            let program = gl.create_program().map_err(anyhow::Error::msg)?;
-            for (kind, src) in [
-                (gl::VERTEX_SHADER, include_str!("shelf.vert")),
-                (gl::FRAGMENT_SHADER, include_str!("shelf.frag")),
-            ] {
-                let shader = gl.create_shader(kind).map_err(anyhow::Error::msg)?;
-                gl.shader_source(shader, src);
-                gl.compile_shader(shader);
-                ensure!(
-                    gl.get_shader_compile_status(shader),
-                    "{}",
-                    gl.get_shader_info_log(shader)
-                );
-                gl.attach_shader(program, shader);
-                gl.delete_shader(shader);
-            }
-            gl.link_program(program);
-            ensure!(
-                gl.get_program_link_status(program),
-                "{}",
-                gl.get_program_info_log(program)
-            );
+            let program = program(
+                &gl,
+                include_str!("shelf.vert"),
+                concat!(include_str!("effects.glsl"), include_str!("shelf.frag")),
+            )?;
+            let studio = Studio::new(&gl)?;
             gl.use_program(Some(program));
             gl.enable(gl::BLEND);
             gl.blend_func(gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
-            let mut textures = Vec::new();
-            for pin in pins {
-                let mut pixels = image::load_from_memory(pin.png)?.into_rgba8();
-                for p in pixels.pixels_mut() {
-                    let a = p[3] as u16;
-                    for c in &mut p.0[..3] {
-                        *c = ((*c as u16 * a + 127) / 255) as u8;
-                    }
-                }
-                let tex = gl.create_texture().map_err(anyhow::Error::msg)?;
-                gl.bind_texture(gl::TEXTURE_2D, Some(tex));
-                gl.tex_image_2d(
-                    gl::TEXTURE_2D,
-                    0,
-                    gl::RGBA as i32,
-                    pixels.width() as i32,
-                    pixels.height() as i32,
-                    0,
-                    gl::RGBA,
-                    gl::UNSIGNED_BYTE,
-                    gl::PixelUnpackData::Slice(Some(&pixels)),
-                );
-                gl.generate_mipmap(gl::TEXTURE_2D);
-                gl.tex_parameter_i32(
-                    gl::TEXTURE_2D,
-                    gl::TEXTURE_MIN_FILTER,
-                    gl::LINEAR_MIPMAP_LINEAR as i32,
-                );
-                textures.push(tex);
-            }
             Ok(Self {
                 egl,
                 display,
@@ -186,19 +134,44 @@ impl Renderer {
                 window,
                 gl,
                 program,
-                textures,
+                icons: HashMap::new(),
+                studio,
             })
         }
     }
-    pub fn draw(
-        &self,
-        width: i32,
-        scale: i32,
-        pins: &[Pin],
-        zoom: &[f32],
-        running: &[bool],
-    ) -> Result<()> {
-        let l = Layout::new(width, pins.len());
+    pub fn draw(&mut self, d: &Dock) -> Result<()> {
+        let (width, scale, pins, zoom) = (d.width, d.scale, &d.pins, &d.zoom);
+        let l = d.layout();
+        let g = &self.gl;
+        self.icons.retain(|id, icon| {
+            if pins.iter().any(|p| p.id() == *id)
+                || d.departure.as_ref().is_some_and(|f| f.id == *id)
+            {
+                true
+            } else {
+                icon.delete(g);
+                false
+            }
+        });
+        for (i, pin) in pins.iter().enumerate() {
+            let icon = match self.icons.entry(pin.id()) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::hash_map::Entry::Vacant(e) => e.insert(Icon::load(g, pin)?),
+            };
+            let mut angle = if d.bounce.is_some_and(|b| b.0 == i) {
+                d.pose
+            } else {
+                [0.; 4]
+            };
+            if d.prefs.motion {
+                angle[0] += zoom[i] * 0.20;
+                angle[1] += zoom[i] * 0.084;
+            }
+            self.studio.pose(g, icon, angle)?;
+        }
+        unsafe {
+            g.use_program(Some(self.program));
+        }
         let s = l.scale;
         if let Some(window) = &self.window {
             window.resize(width * scale, HEIGHT * scale, 0, 0);
@@ -219,24 +192,77 @@ impl Renderer {
                 g.uniform_4_f32(rect.as_ref(), x, y, w, h);
                 g.draw_arrays(gl::TRIANGLE_STRIP, 0, 4)
             };
-            quad(0, l.left, 6. * s, l.width, 59. * s);
-            for (i, &x) in l.centers.iter().enumerate() {
-                if i == 0 || i == pins.len() - 2 {
-                    quad(3, x + 47. * s, 10. * s, 12. * s, 42. * s)
+            if !d.hidden() {
+                let [r, green, b] = d.prefs.color.map(|v| v as f32 / 255.);
+                g.uniform_3_f32(uniform("shelf").as_ref(), r, green, b);
+                g.uniform_1_f32(
+                    uniform("reflection").as_ref(),
+                    d.prefs.reflection as f32 / 100.,
+                );
+                let lip = (d.prefs.thickness as f32 * s).round();
+                let rise = lip - 6. * s;
+                quad(0, l.left, lip, l.width, 59. * s + rise * 0.10);
+                let mag = d.prefs.zoom as f32 / 100.;
+                let extra = zoom.iter().sum::<f32>() * 76. * s * mag;
+                let mut shift = -extra / 2.;
+                let spread = if extra > 0. {
+                    (2. * l.left / extra).min(1.)
+                } else {
+                    1.
+                };
+                let mut order: Vec<_> = (0..pins.len()).collect();
+                if d.dragged
+                    && let Some((i, _)) = d.pressed
+                {
+                    order.remove(i);
+                    order.push(i);
                 }
-                quad(2, x - 40. * s, 15. * s, 80. * s, 14. * s);
-                let size = 76. * s * (1. + zoom[i] * 0.12);
-                let foot = (24. + 6. * zoom[i]) * s;
-                let y = foot - pins[i].margin * size / 76.;
-                g.bind_texture(gl::TEXTURE_2D, Some(self.textures[i]));
-                g.uniform_1_f32(strength.as_ref(), if i == 0 { 1.35 } else { 1. });
-                quad(5, x - size / 2., 2. * foot - y - s, size, -size);
-                quad(6, x - size / 2., y, size, size);
-                if running[i] {
-                    quad(4, x - 18. * s, 6. * s, 36. * s, 12. * s)
+                for i in order {
+                    let (base, lift) = d.shifts[&pins[i].id()];
+                    let grow = zoom[i] * 76. * s * mag;
+                    let x = base + (shift + grow * 0.5) * spread;
+                    shift += grow;
+                    let hop = d.bounce.filter(|b| b.0 == i).map_or(0., |b| b.1);
+                    if i == 0 || i + 1 == d.split() {
+                        quad(3, l.centers[i] + 47. * s, rise + 10. * s, 12. * s, 42. * s)
+                    }
+                    quad(2, x - 40. * s, rise + 15. * s, 80. * s, 14. * s);
+                    let fit = if d.bounce.is_some_and(|b| b.0 == i) {
+                        pose_fit(d.pose)
+                    } else {
+                        1.
+                    };
+                    let size = 76. * s * (1. + zoom[i] * mag);
+                    let foot = lift + rise + (24. + 6. * zoom[i] + hop * 34.) * s;
+                    let y = foot - pins[i].margin * size / 76.;
+                    g.bind_texture(gl::TEXTURE_2D, Some(self.icons[&pins[i].id()].texture));
+                    g.uniform_1_f32(strength.as_ref(), if i == 0 { 1.35 } else { 1. });
+                    let y = y - size * (fit - 1.) * 0.5;
+                    let size = size * fit;
+                    quad(5, x - size / 2., 2. * rise + 48. * s - y - s, size, -size);
+                    quad(6, x - size / 2., y, size, size);
+                    if d.tasks_for(i).next().is_some() {
+                        quad(4, x - 18. * s, lip, 36. * s, 12. * s)
+                    }
+                }
+                quad(1, l.left, 0., l.width, lip);
+                if let Some(f) = &d.departure
+                    && let Some(icon) = self.icons.get(&f.id)
+                {
+                    let side = f.size * 3.4;
+                    g.bind_texture(gl::TEXTURE_2D, Some(icon.texture));
+                    g.uniform_1_i32(uniform("effect").as_ref(), f.effect as i32);
+                    g.uniform_1_f32(uniform("progress").as_ref(), f.progress());
+                    quad(7, f.x - side / 2., f.y - side / 2., side, side);
+                }
+                if let Some((x, y, img)) = crate::ui::overlay(d) {
+                    let (w, h) = img.dimensions();
+                    let tex = crate::models::upload(g, img)?;
+                    g.uniform_1_f32(strength.as_ref(), 1.);
+                    quad(6, x as f32, y as f32, w as f32, h as f32);
+                    g.delete_texture(tex);
                 }
             }
-            quad(1, l.left, 0., l.width, 6. * s);
             ensure!(g.get_error() == gl::NO_ERROR, "GLES draw failed");
         }
         self.egl.swap_buffers(self.display, self.surface)?;
@@ -254,12 +280,42 @@ impl Drop for Renderer {
 #[test]
 fn layout() {
     for width in [360, 1280, 3840] {
-        let l = Layout::new(width, 12);
+        let l = Layout::new(width, 12, 86);
         assert!(l.left >= 0. && l.width <= width as f32);
         for (i, x) in l.centers.iter().enumerate() {
-            assert_eq!(l.hit(*x as f64, 100.), Some(i))
+            assert_eq!(l.hit(*x as f64, (HEIGHT - 20) as f64), Some(i))
         }
         assert_eq!(l.hit(0., 90.), None);
         assert_eq!(l.hit(l.centers[2] as f64, 0.), None);
     }
+}
+
+pub fn program(gl: &gl::Context, vertex: &str, fragment: &str) -> Result<gl::Program> {
+    unsafe {
+        let program = gl.create_program().map_err(anyhow::Error::msg)?;
+        for (kind, src) in [(gl::VERTEX_SHADER, vertex), (gl::FRAGMENT_SHADER, fragment)] {
+            let shader = gl.create_shader(kind).map_err(anyhow::Error::msg)?;
+            gl.shader_source(shader, src);
+            gl.compile_shader(shader);
+            ensure!(
+                gl.get_shader_compile_status(shader),
+                "{}",
+                gl.get_shader_info_log(shader)
+            );
+            gl.attach_shader(program, shader);
+            gl.delete_shader(shader);
+        }
+        gl.link_program(program);
+        ensure!(
+            gl.get_program_link_status(program),
+            "{}",
+            gl.get_program_info_log(program)
+        );
+        Ok(program)
+    }
+}
+
+// Leave room inside the offscreen target for the deformed geometry.
+fn pose_fit(p: [f32; 4]) -> f32 {
+    1. + 0.55 * p[2].abs() + 0.36 * p[3].abs().min(1.)
 }
