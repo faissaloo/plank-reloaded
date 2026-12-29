@@ -5,6 +5,7 @@ import QtQuick.Controls 2.15 as C
 import QtQuick.Dialogs 1.3 as D
 import org.kde.plasma.plasmoid 2.0
 import org.kde.plasma.core 2.0 as Core
+import "search.js" as Search
 import "Bridge" 1.0 as Native
 
 Item {
@@ -50,6 +51,7 @@ Item {
     }
     component Key: Rectangle {
         id:key
+        property string symbol
         property string label
         property string hint:label
         property bool lit:false
@@ -63,6 +65,12 @@ Item {
         Readout {
             anchors.centerIn:parent;text:key.label;font.family:"DejaVu Sans";font.bold:true
             font.pixelSize:key.size;color:key.lit?"#fff0ad":"#f3f0ff"
+        }
+        DeckIcon {
+            anchors.centerIn:parent
+            visible:key.symbol!==""
+            symbol:key.symbol
+            ink:key.lit?"#fff0ad":"#f3f0ff"
         }
         MouseArea {
             id:hit;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
@@ -173,7 +181,7 @@ Item {
                         Readout {
                             Layout.fillWidth:true;color:root.lcd
                             text:root.state.status.toUpperCase()+"   "+(root.track.format||"")+"   "+root.time(root.state.duration)+
-                                 (root.state.a>=0?"   A "+root.time(root.state.a)+(root.state.b>=0?" B "+root.time(root.state.b):""):"")
+                                 (root.state.a>=0?"   ↻ "+root.time(root.state.a)+(root.state.b>=0?"–"+root.time(root.state.b):""):"")
                         }
                     }
                 }
@@ -200,30 +208,30 @@ Item {
                 Key {label:"Ⅱ";size:16;lit:root.state.status==="Paused";hint:"Pause";onClicked:root.send("pause")}
                 Key {label:"■";size:15;hint:"Stop";onClicked:root.send("stop")}
                 Key {label:"▶|";hint:"Next";onClicked:root.send("next")}
-                Key {label:"−10";hint:"Back ten seconds";onClicked:root.send("skip",-10000)}
-                Key {label:"+10";hint:"Forward ten seconds";onClicked:root.send("skip",10000)}
                 Key {
-                    label:root.state.a<0?"A–B":root.state.b<0?"Set B":"Clear"
-                    lit:root.state.a>=0;hint:"Set loop start, end, then clear";onClicked:root.send("loop")
+                    symbol:root.state.a<0?"start":root.state.b<0?"end":"loop"
+                    lit:root.state.a>=0
+                    hint:root.state.a<0?"Set loop start":root.state.b<0?"Set loop end":"Clear loop"
+                    onClicked:root.send("loop")
                 }
             }
             RowLayout {
                 spacing:4
-                Key {label:root.state.mute?"MUTE":"VOL";lit:!!root.state.mute;hint:"Mute or restore";onClicked:root.send("mute")}
+                Key {symbol:root.state.mute?"muted":"volume";lit:!!root.state.mute;hint:"Mute or restore";onClicked:root.send("mute")}
                 Fader {
                     Layout.preferredWidth:84;value:root.state.volume
                     onMoved:root.send("volume",Math.round(value));Accessible.name:"Volume"
                 }
                 Readout {text:root.state.volume+"%";Layout.preferredWidth:32}
-                Key {label:"BAL";hint:"Centre balance";onClicked:root.send("balance",0)}
+                Key {symbol:"balance";hint:"Centre balance";onClicked:root.send("balance",0)}
                 Fader {
                     Layout.preferredWidth:65;from:-100;value:root.state.balance;tint:"#c6a1ff"
                     onMoved:root.send("balance",Math.round(value));Accessible.name:"Balance"
                     C.ToolTip.visible:pressed;C.ToolTip.text:String(Math.round(value))
                 }
-                Key {label:"SHUF";lit:!!root.state.shuffle;hint:"Shuffle";onClicked:root.send("shuffle")}
+                Key {symbol:"shuffle";lit:!!root.state.shuffle;hint:"Shuffle";onClicked:root.send("shuffle")}
                 Key {
-                    label:root.state.repeat==="Track"?"REP 1":root.state.repeat==="Playlist"?"ALL":"REP"
+                    symbol:root.state.repeat==="Track"?"one":"repeat"
                     lit:root.state.repeat==="Track"||root.state.repeat==="Playlist"
                     hint:"Repeat off / all / one";onClicked:root.send("repeat")
                 }
@@ -242,11 +250,30 @@ Item {
                     visible:deck.tab===0
                     C.TextField {
                         id:search;Layout.fillWidth:true;implicitHeight:25;verticalAlignment:Text.AlignVCenter
-                        color:"white";placeholderText:"Search artist, album or track";placeholderTextColor:"#aaa3bb"
+                        color:"white";placeholderText:"Track, artist or album  ·  Tab to complete";placeholderTextColor:"#aaa3bb"
                         font.pixelSize:12;selectByMouse:true;padding:4
                         background:Rectangle {color:root.ink;border.color:search.activeFocus?"#ca95ff":"#646177"}
-                        onAccepted:if(deck.rows.length)root.send("track",deck.rows[0])
-                        Keys.onEscapePressed:clear()
+                        property var choices:[]
+                        property int choice:-1
+                        function resetCycle() { choices=[]; choice=-1 }
+                        function complete(direction) {
+                            if (!choices.length) choices=Search.matches(root.library,text)
+                            if (!choices.length) return false
+                            choice=choice<0 ? (direction>0?0:choices.length-1) :
+                                (choice+direction+choices.length)%choices.length
+                            text=choices[choice]
+                            cursorPosition=text.length
+                            return true
+                        }
+                        onTextEdited:resetCycle()
+                        onActiveFocusChanged:if(!activeFocus)resetCycle()
+                        onAccepted:{
+                            var exact=deck.rows.find(function(i){return root.library[i].title.toLowerCase()===search.text.trim().toLowerCase()})
+                            if(deck.rows.length)root.send("track",exact===undefined?deck.rows[0]:exact)
+                        }
+                        Keys.onTabPressed:event.accepted=complete(1)
+                        Keys.onBacktabPressed:event.accepted=complete(-1)
+                        Keys.onEscapePressed:{resetCycle();clear()}
                     }
                     Key {label:"FIND";hint:"Locate current track";onClicked:deck.locate();Layout.fillWidth:false;implicitWidth:50}
                 }
