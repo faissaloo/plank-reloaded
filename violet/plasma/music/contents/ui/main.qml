@@ -255,9 +255,23 @@ Item {
                         background:Rectangle {color:root.ink;border.color:search.activeFocus?"#ca95ff":"#646177"}
                         property var choices:[]
                         property int choice:-1
+                        readonly property var candidates:choices.length ? choices : Search.matches(root.library,text)
+                        readonly property string suggestion:candidates.length ? candidates[(choice+1)%candidates.length] : ""
+                        Text {
+                            x:search.cursorRectangle.x+1
+                            anchors.verticalCenter:parent.verticalCenter
+                            width:Math.max(0,search.width-x-search.rightPadding)
+                            visible:search.activeFocus && !search.inputMethodComposing &&
+                                !search.selectedText && search.cursorPosition===search.text.length
+                            text:Search.preview(search.text,search.suggestion)
+                            textFormat:Text.PlainText
+                            font:search.font;color:"#b29acd";elide:Text.ElideRight
+                            C.ToolTip.visible:visible && truncated && !!text
+                            C.ToolTip.text:search.suggestion
+                        }
                         function resetCycle() { choices=[]; choice=-1 }
                         function complete(direction) {
-                            if (!choices.length) choices=Search.matches(root.library,text)
+                            if (!choices.length) choices=candidates
                             if (!choices.length) return false
                             choice=choice<0 ? (direction>0?0:choices.length-1) :
                                 (choice+direction+choices.length)%choices.length

@@ -16,3 +16,9 @@ function matches(library, query) {
     }
     return first.concat(rest)
 }
+
+function preview(query, next) {
+    if (!next || !query.trim() || next === query) return ""
+    if (next.toLowerCase().startsWith(query.toLowerCase())) return next.slice(query.length)
+    return "  →  " + next
+}

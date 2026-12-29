@@ -29,7 +29,7 @@ Plasma 5.27 desktop player with a local GStreamer service, an MPRIS interface an
 
 Run `./install-music.sh` from this directory and place **Violet Stereo** on the desktop. The widget activates one session service on demand. Playback starts stopped, shuffle is initially on and the library defaults to the XDG Music folder. Preferences live in `$XDG_CONFIG_HOME/violet-stereo.json` (normally under ~/.config). The queue lasts for the session. The installer leaves other players and startup entries alone.
 
-* Open selects a folder recursively. ↻ scans it again. Search by artist, album, title or path. Tab cycles through matching titles, artists and albums. Shift+Tab goes back. Enter plays the exact title or first result. Click a row to play, or + to enqueue. Find centres the current track.
+* Open selects a folder recursively. ↻ scans it again. Search by artist, album, title or path. Faint text previews the next completion. Tab cycles through matching titles, artists and albums. Shift+Tab goes back. Enter plays the exact title or first result. Click a row to play, or + to enqueue. Find centres the current track.
 * Click the counter to toggle elapsed and remaining time. Drag the seek bar to jump. The loop button beside Next marks a start, sets an end and then clears the loop on the third click.
 * The speaker icon toggles mute. The balance icon centres the stereo image. Crossing arrows shuffle without replacement. The repeat icon cycles through off, all and one.
 * EQ has ten adjustable bands, a bypass and five presets. The spectrum uses the audio stream.
