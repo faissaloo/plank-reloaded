@@ -1,0 +1,327 @@
+import QtQuick 2.15
+import QtQml 2.15 as Q
+import QtQuick.Layouts 1.15
+import QtQuick.Controls 2.15 as C
+import QtQuick.Dialogs 1.3 as D
+import org.kde.plasma.plasmoid 2.0
+import org.kde.plasma.core 2.0 as Core
+import "Bridge" 1.0 as Native
+
+Item {
+    id: root
+    Plasmoid.backgroundHints: Core.Types.NoBackground
+    Plasmoid.preferredRepresentation: Plasmoid.fullRepresentation
+    property var library: []
+    property var state: ({queue:[], gains:[], presets:[], status:"Stopped", volume:0, balance:0, a:-1, b:-1})
+    property var bands: []
+    property int position: 0
+    property string warning: ""
+    readonly property var track: library[state.index] || {}
+    readonly property bool playing: state.status==="Playing"
+    readonly property color amber: "#ffcd71"
+    readonly property color ink: "#10101a"
+    readonly property color lcd: "#95f2c8"
+    function send(action, value) { backend.send(action,value===undefined?"":String(value)) }
+    function time(ms) {
+        var s=Math.max(0,Math.floor((ms||0)/1000))
+        return ("0"+Math.floor(s/60)).slice(s>=6000?1:-2)+":"+("0"+s%60).slice(-2)
+    }
+    Native.Stereo {
+        id:backend
+        onError:root.warning=message
+        onUpdate:{
+            var data=JSON.parse(json)
+            if(kind==="position") root.position=data
+            if(kind==="bands") root.bands=data
+            if(kind==="library") root.library=data
+            if(kind==="state") {
+                root.warning=data.notice
+                root.position=data.pos
+                root.state=data
+            }
+        }
+        Component.onCompleted:root.send("sync")
+    }
+    component Readout: Text {
+        font.family:"Hack";font.pixelSize:11;color:"#f5f2ff"
+        verticalAlignment:Text.AlignVCenter
+        elide:Text.ElideRight
+        textFormat:Text.PlainText
+    }
+    component Key: Rectangle {
+        id:key
+        property string label
+        property string hint:label
+        property bool lit:false
+        property int size:11
+        signal clicked()
+        Layout.fillWidth:true;Layout.preferredWidth:40;implicitHeight:25
+        color:hit.pressed?"#272334":lit?"#6932ba":hit.containsMouse?"#626073":"#464654"
+        border.color:"#191822"
+        Rectangle {x:1;y:1;width:parent.width-2;height:1;color:hit.pressed?"#191822":"#9996ae"}
+        Rectangle {x:1;y:2;width:1;height:parent.height-3;color:"#777589"}
+        Readout {
+            anchors.centerIn:parent;text:key.label;font.family:"DejaVu Sans";font.bold:true
+            font.pixelSize:key.size;color:key.lit?"#fff0ad":"#f3f0ff"
+        }
+        MouseArea {
+            id:hit;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
+            onClicked:key.clicked()
+        }
+        Accessible.role:Accessible.Button;Accessible.name:hint;Accessible.onPressAction:clicked()
+        C.ToolTip.visible:hit.containsMouse && !hit.pressed
+        C.ToolTip.delay:460;C.ToolTip.text:hint
+    }
+    component Fader: C.Slider {
+        id:bar
+        property color tint:root.amber
+        Layout.fillWidth:true;implicitHeight:18;implicitWidth:60
+        padding:0;stepSize:1;to:100
+        background:Rectangle {
+            x:0;y:(bar.height-height)/2;width:bar.width;height:7
+            color:root.ink;border.color:"#686679"
+            Rectangle {x:1;y:2;height:3;width:bar.position*(parent.width-2);color:bar.tint}
+        }
+        handle:Rectangle {
+            x:bar.visualPosition*(bar.width-width);y:(bar.height-height)/2
+            width:11;height:14;color:bar.pressed?"white":"#ccc8d9";border.color:"#211c31"
+            Rectangle {anchors.centerIn:parent;width:3;height:8;color:"#655577"}
+        }
+    }
+    Plasmoid.fullRepresentation: Rectangle {
+        id:deck
+        implicitWidth:416;implicitHeight:384
+        Layout.minimumWidth:390;Layout.minimumHeight:358
+        color:"#343341";border.color:"#858297"
+        property int tab:0
+        property bool remaining:false
+        readonly property var rows:{
+            if(tab===1) return root.state.queue
+            var needle=search.text.trim().toLowerCase(), ids=[]
+            for(var i=0;i<root.library.length;i++){
+                var t=root.library[i]
+                if(!needle || [t.title,t.artist,t.album,t.path].join(" ").toLowerCase().includes(needle)) ids.push(i)
+            }
+            return ids
+        }
+        function locate() {
+            tab=0
+            search.clear()
+            Qt.callLater(function(){ list.positionViewAtIndex(root.state.index,ListView.Center) })
+        }
+        D.FileDialog {
+            id:chooser;title:"Choose a music folder";selectFolder:true
+            onAccepted:root.send("folder",fileUrl)
+        }
+        ColumnLayout {
+            anchors.fill:parent;anchors.margins:7;spacing:4
+            RowLayout {
+                spacing:7
+                Repeater {
+                    model:3
+                    delegate:Item {
+                        Layout.fillWidth:true;Layout.preferredWidth:index===1?158:110;implicitHeight:14
+                        Column {
+                            anchors.verticalCenter:parent.verticalCenter;width:parent.width
+                            visible:index!==1;spacing:2
+                            Repeater {model:3;Rectangle {width:parent.width;height:1;color:"#ac92db"}}
+                        }
+                        Readout {
+                            visible:index===1;anchors.centerIn:parent;text:"V I O L E T   /   S T E R E O"
+                            font.bold:true;font.pixelSize:9;color:"#e1d4ff"
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth:true;implicitHeight:76;color:root.ink;border.color:"#757185"
+                RowLayout {
+                    anchors.fill:parent;anchors.margins:7;spacing:10
+                    ColumnLayout {
+                        Layout.preferredWidth:125;spacing:0
+                        Readout {
+                            color:root.lcd;font.pixelSize:29
+                            text:(deck.remaining?"−":"")+root.time(deck.remaining?root.state.duration-root.position:root.position)
+                            MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:deck.remaining=!deck.remaining}
+                        }
+                        Row {
+                            spacing:1
+                            Repeater {
+                                model:32
+                                Item {
+                                    width:3;height:23
+                                    Rectangle {
+                                        anchors.bottom:parent.bottom;width:3
+                                        height:root.playing?Math.max(2,Math.min(23,(root.bands[index]||0)*0.37)):2
+                                        color:height>19?root.amber:index%4===0?"#bc96ff":"#8663cb"
+                                        Behavior on height {NumberAnimation {duration:75}}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth:true;spacing:2
+                        Readout {
+                            Layout.fillWidth:true;color:root.amber;font.bold:true;font.pixelSize:13
+                            text:root.warning || root.track.title || (root.state.scanning?"Scanning…":"Choose a music folder")
+                        }
+                        Readout {
+                            Layout.fillWidth:true;color:"#c8bce1"
+                            text:[root.track.artist,root.track.album].filter(Boolean).join("  /  ") || root.state.folder || ""
+                        }
+                        Readout {
+                            Layout.fillWidth:true;color:root.lcd
+                            text:root.state.status.toUpperCase()+"   "+(root.track.format||"")+"   "+root.time(root.state.duration)+
+                                 (root.state.a>=0?"   A "+root.time(root.state.a)+(root.state.b>=0?" B "+root.time(root.state.b):""):"")
+                        }
+                    }
+                }
+                MouseArea {
+                    anchors.fill:parent;anchors.leftMargin:145;cursorShape:Qt.PointingHandCursor
+                    hoverEnabled:true
+                    C.ToolTip.visible:containsMouse;C.ToolTip.delay:500
+                    C.ToolTip.text:root.warning || [root.track.title, root.track.artist, root.track.album].filter(Boolean).join("\n")
+                    onClicked:if(root.warning)root.send("sync");else deck.locate()
+                }
+            }
+            Fader {
+                id:seek;Layout.fillWidth:true;to:Math.max(1,root.state.duration||0);enabled:root.state.status!=="Stopped"
+                tint:root.lcd
+                Q.Binding {target:seek;property:"value";value:root.position;when:!seek.pressed;restoreMode:Q.Binding.RestoreNone}
+                onPressedChanged:if(!pressed)root.send("seek",Math.round(value))
+                C.ToolTip.visible:pressed;C.ToolTip.text:root.time(value)
+                Accessible.name:"Seek"
+            }
+            RowLayout {
+                spacing:2
+                Key {label:"|◀";hint:"Previous";onClicked:root.send("previous")}
+                Key {label:"▶";size:15;lit:root.playing;hint:"Play";onClicked:root.send("play")}
+                Key {label:"Ⅱ";size:16;lit:root.state.status==="Paused";hint:"Pause";onClicked:root.send("pause")}
+                Key {label:"■";size:15;hint:"Stop";onClicked:root.send("stop")}
+                Key {label:"▶|";hint:"Next";onClicked:root.send("next")}
+                Key {label:"−10";hint:"Back ten seconds";onClicked:root.send("skip",-10000)}
+                Key {label:"+10";hint:"Forward ten seconds";onClicked:root.send("skip",10000)}
+                Key {
+                    label:root.state.a<0?"A–B":root.state.b<0?"Set B":"Clear"
+                    lit:root.state.a>=0;hint:"Set loop start, end, then clear";onClicked:root.send("loop")
+                }
+            }
+            RowLayout {
+                spacing:4
+                Key {label:root.state.mute?"MUTE":"VOL";lit:!!root.state.mute;hint:"Mute or restore";onClicked:root.send("mute")}
+                Fader {
+                    Layout.preferredWidth:84;value:root.state.volume
+                    onMoved:root.send("volume",Math.round(value));Accessible.name:"Volume"
+                }
+                Readout {text:root.state.volume+"%";Layout.preferredWidth:32}
+                Key {label:"BAL";hint:"Centre balance";onClicked:root.send("balance",0)}
+                Fader {
+                    Layout.preferredWidth:65;from:-100;value:root.state.balance;tint:"#c6a1ff"
+                    onMoved:root.send("balance",Math.round(value));Accessible.name:"Balance"
+                    C.ToolTip.visible:pressed;C.ToolTip.text:String(Math.round(value))
+                }
+                Key {label:"SHUF";lit:!!root.state.shuffle;hint:"Shuffle";onClicked:root.send("shuffle")}
+                Key {
+                    label:root.state.repeat==="Track"?"REP 1":root.state.repeat==="Playlist"?"ALL":"REP"
+                    lit:root.state.repeat==="Track"||root.state.repeat==="Playlist"
+                    hint:"Repeat off / all / one";onClicked:root.send("repeat")
+                }
+            }
+            RowLayout {
+                spacing:2
+                Key {Layout.preferredWidth:100;label:"LIBRARY  "+root.library.length;lit:deck.tab===0;onClicked:deck.tab=0}
+                Key {Layout.preferredWidth:76;label:"QUEUE  "+root.state.queue.length;lit:deck.tab===1;onClicked:deck.tab=1}
+                Key {label:"EQ";lit:deck.tab===2;hint:"10-band equalizer";onClicked:deck.tab=2}
+                Key {label:"↻";size:16;hint:"Rescan folder";onClicked:root.send("refresh")}
+                Key {label:"OPEN";hint:"Choose music folder";onClicked:chooser.open()}
+            }
+            ColumnLayout {
+                visible:deck.tab!==2;Layout.fillWidth:true;Layout.fillHeight:true;spacing:3
+                RowLayout {
+                    visible:deck.tab===0
+                    C.TextField {
+                        id:search;Layout.fillWidth:true;implicitHeight:25;verticalAlignment:Text.AlignVCenter
+                        color:"white";placeholderText:"Search artist, album or track";placeholderTextColor:"#aaa3bb"
+                        font.pixelSize:12;selectByMouse:true;padding:4
+                        background:Rectangle {color:root.ink;border.color:search.activeFocus?"#ca95ff":"#646177"}
+                        onAccepted:if(deck.rows.length)root.send("track",deck.rows[0])
+                        Keys.onEscapePressed:clear()
+                    }
+                    Key {label:"FIND";hint:"Locate current track";onClicked:deck.locate();Layout.fillWidth:false;implicitWidth:50}
+                }
+                RowLayout {
+                    visible:deck.tab===1
+                    Readout {Layout.fillWidth:true;text:"Up next · plays before shuffle"}
+                    Key {label:"CLEAR";Layout.fillWidth:false;Layout.preferredWidth:60;onClicked:root.send("clear")}
+                }
+                Rectangle {
+                    Layout.fillHeight:true;Layout.fillWidth:true;color:root.ink
+                    Readout {visible:!deck.rows.length;anchors.centerIn:parent;color:"#bcb4cf";text:deck.tab===1?"Use + in Library to queue a track":"No tracks found"}
+                    ListView {
+                        id:list;anchors.fill:parent;clip:true;model:deck.rows
+                        C.ScrollBar.vertical:C.ScrollBar {}
+                        delegate:Rectangle {
+                            width:list.width-12;height:23
+                            property var song:root.library[modelData]||{}
+                            color:modelData===root.state.index?"#443064":rowHit.containsMouse?"#34334b":index%2?"#1b1a29":root.ink
+                            Readout {
+                                anchors {left:parent.left;leftMargin:5;right:parent.right;rightMargin:69;verticalCenter:parent.verticalCenter}
+                                color:modelData===root.state.index?root.amber:root.lcd
+                                text:(index+1)+". "+(song.artist?song.artist+" — ":"")+(song.title||"")
+                            }
+                            Readout {anchors {right:parent.right;rightMargin:28;verticalCenter:parent.verticalCenter} text:root.time(song.duration)}
+                            MouseArea {
+                                id:rowHit;anchors.fill:parent;anchors.rightMargin:26;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
+                                onClicked:{root.send("track",modelData);if(deck.tab===1)root.send("dequeue",index)}
+                            }
+                            Key {
+                                anchors.right:parent.right;width:24;height:22
+                                label:deck.tab===1?"−":"+";hint:deck.tab===1?"Remove from queue":"Add to queue"
+                                onClicked:if(deck.tab===1)root.send("dequeue",index);else root.send("queue",modelData)
+                            }
+                        }
+                    }
+                }
+            }
+            ColumnLayout {
+                visible:deck.tab===2;Layout.fillWidth:true;Layout.fillHeight:true;spacing:3
+                RowLayout {
+                    spacing:2
+                    Key {label:root.state.eq?"ON":"OFF";lit:!!root.state.eq;hint:"Bypass EQ";onClicked:root.send("eq")}
+                    Repeater {
+                        model:root.state.presets
+                        Key {label:modelData;lit:root.state.preset===modelData;onClicked:root.send("preset",modelData)}
+                    }
+                }
+                RowLayout {
+                    spacing:1;Layout.fillHeight:true;Layout.fillWidth:true
+                    Repeater {
+                        model:["29","59","119","237","474","947","1.9k","3.8k","7.5k","15k"]
+                        ColumnLayout {
+                            Layout.fillWidth:true;Layout.preferredWidth:35;spacing:0
+                            Readout {Layout.alignment:Qt.AlignHCenter;text:(root.state.gains[index]||0)+" dB";color:root.amber}
+                            C.Slider {
+                                id:gain;orientation:Qt.Vertical;from:-12;to:12;stepSize:1;padding:0
+                                Layout.fillHeight:true;Layout.alignment:Qt.AlignHCenter;implicitHeight:54;implicitWidth:28
+                                value:root.state.gains[index]||0
+                                onMoved:root.send("gain",index+","+Math.round(value))
+                                Accessible.name:modelData+" Hz"
+                                background:Rectangle {
+                                    anchors.horizontalCenter:parent.horizontalCenter;width:6;height:parent.height;color:root.ink
+                                    Rectangle {anchors.centerIn:parent;width:25;height:1;color:"#9690ad"}
+                                }
+                                handle:Rectangle {
+                                    y:gain.visualPosition*(gain.height-height);x:3;width:22;height:10
+                                    color:"#b9b2ce";border.color:"#151424"
+                                    Rectangle {anchors.centerIn:parent;width:15;height:2;color:"#6e2cca"}
+                                }
+                            }
+                            Readout {Layout.alignment:Qt.AlignHCenter;text:modelData}
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

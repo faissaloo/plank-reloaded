@@ -22,3 +22,17 @@ The dotted globe uses [Natural Earth land polygons at 1:110m](https://www.natura
 ## Prayer times
 
 Select a city and click the Azan countdown below the dial. In **Settings** choose the madhhab, angle method, optional desktop alerts, schedule detail, Hijri adjustment or coordinates. Prayer times follow the city clocks’ 24-hour format and include seconds. Zahiri and MWL are the defaults. See [calculation behaviour and source credits](worldclock/AZAN.md). Run `python3 zone-index.py` after time zone database updates. The generated index covers the previous two years, the current year and eleven subsequent years. Run `node test-prayer.cjs` and `node test-clock.cjs` for the regression checks.
+
+## Violet Stereo
+
+Plasma 5.27 desktop player with a local GStreamer service, an MPRIS interface and a Qt 5 D-Bus bridge. Build with g++, qtbase5-dev, qtbase5-dev-tools and qtdeclarative5-dev. Runtime dependencies on Ubuntu include python3-gi, python3-dbus, python3-mutagen, gir1.2-gstreamer-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav and qml-module-qtquick-dialogs.
+
+Run `./install-music.sh` from this directory and place **Violet Stereo** on the desktop. The widget activates one session service on demand. Playback starts stopped, shuffle is initially on and the library defaults to the XDG Music folder. Preferences live in `$XDG_CONFIG_HOME/violet-stereo.json` (normally under ~/.config). The queue lasts for the session. The installer leaves other players and startup entries alone.
+
+* Open selects a folder recursively. ↻ scans it again. Search by artist, album, title or path. Click a row to play, or + to enqueue. Find centres the current track.
+* Click the counter to toggle elapsed and remaining time. Drag the seek bar or use the ten-second jumps. A–B marks a start, sets an end and then clears the loop on the third click.
+* VOL toggles mute. BAL centres the stereo image. SHUF shuffles without replacement. REP cycles through off, all and one.
+* EQ has ten adjustable bands, a bypass and five presets. The spectrum uses the audio stream.
+* KDE media controls operate the player through MPRIS. The audio service runs outside Plasma so a shell reload keeps playback intact.
+
+Run `dbus-run-session -- /usr/bin/python3 -B test-stereo.py` for a silent test using temporary WAV files, isolated configuration and a fake audio sink.
