@@ -1,6 +1,5 @@
 in vec2 uv;
 uniform highp int mode;
-uniform float strength;
 uniform vec3 shelf;
 uniform float reflection;
 out vec4 color;
@@ -35,7 +34,6 @@ void main(){
         color=vec4(.40,.12,1.,1.)*(.85*exp(-4.*r)) + vec4(.71,.80,1.,1.)*exp(-20.*r);
     } else {
         color=texture(art,vec2(uv.x,mode==5 ? y : 1.-y));
-        color.rgb *= strength;
         if(mode==5) color *= reflection*(1.-smoothstep(.09,.41,y));
     }
 }

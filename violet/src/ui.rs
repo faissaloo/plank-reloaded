@@ -274,7 +274,7 @@ impl Dock {
             self.preview_launch()
         }
         if preview == "removal" {
-            self.depart(usize::from(self.pins.len() > 2), true)
+            self.depart(0, true)
         }
     }
     pub fn init(mut pins: Vec<Pin>) -> Self {
@@ -290,7 +290,7 @@ impl Dock {
         if std::env::args_os().len() == 1
             && let Some(order) = &prefs.order
         {
-            pins.drain(1..pins.len() - 1);
+            pins.drain(..pins.len() - 1);
             for (name, path) in order {
                 if path.exists()
                     && let Ok(p) = pins::pin(name, Some(path.clone()))
@@ -367,11 +367,7 @@ impl Dock {
         self.dirty = true;
     }
     fn slots(&self, count: usize, split: usize) -> Layout {
-        let mut l = Layout::new(self.width, count, self.prefs.size);
-        for x in &mut l.centers[split..count - 1] {
-            *x += 24. * l.scale;
-        }
-        l
+        Layout::new(self.width, count, split, self.prefs.size)
     }
     pub fn layout(&self) -> Layout {
         self.slots(self.pins.len(), self.split())
@@ -404,16 +400,12 @@ impl Dock {
         (l, shelf)
     }
     // Use stable slots, independent of hover magnification. Unmatched windows
-    // can be restored from the launcher’s Minimized windows menu.
+    // can be restored from the dock’s Minimized windows menu.
     pub fn minimize_target(&self, layout: &Layout, task: &Task) -> Option<[u32; 4]> {
         if !self.prefs.minimize_to_dock {
             return None;
         }
-        let i = self
-            .pins
-            .iter()
-            .position(|p| p.matches(&task.id))
-            .unwrap_or(0);
+        let i = self.pins.iter().position(|p| p.matches(&task.id))?;
         let size = (76. * layout.scale).round().max(1.);
         let left = (layout.centers[i] - size / 2.).round() as u32;
         let (top, height) = if self.hidden() {
@@ -539,7 +531,7 @@ impl Dock {
                 || self.xy.0 > l.left + l.width + 30.)
     }
     fn movable(&self, i: usize) -> bool {
-        i > 0 && i + 1 < self.pins.len() && !self.pins[i].transient
+        i + 1 < self.pins.len() && !self.pins[i].transient
     }
     pub fn hand(&self) -> bool {
         if let Some(menu) = &self.menu {
@@ -657,10 +649,8 @@ impl Dock {
             .menu
             .as_ref()
             .map_or(self.xy.0, |m| (m.x + MENU / 2) as f32);
-        let i = if self.pins.len() < 3 {
+        let i = if self.pins.len() < 3 || x > self.width as f32 / 2. {
             0
-        } else if x > self.width as f32 / 2. {
-            1
         } else {
             l.centers.len() - 2
         };
@@ -1106,7 +1096,7 @@ mod tests {
     use super::*;
     fn dock() -> Dock {
         let pins = vec![
-            pins::pin("start-here", None).unwrap(),
+            pins::pin("dolphin", Some("/test/org.kde.dolphin.desktop".into())).unwrap(),
             pins::pin("kate", Some("/test/org.kde.kate.desktop".into())).unwrap(),
             pins::pin("konsole", Some("/test/org.kde.konsole.desktop".into())).unwrap(),
             pins::pin("trash", None).unwrap(),
@@ -1117,6 +1107,25 @@ mod tests {
             pins,
             ..Default::default()
         }
+    }
+    #[test]
+    fn first_slot_is_a_regular_pin_even_after_removing_all_apps() {
+        let mut d = dock();
+        let l = d.layout();
+        assert!(d.movable(0));
+        assert!(!d.movable(3));
+        assert!((l.centers[1] - l.centers[0] - 82. * l.scale).abs() < 0.01);
+        d.drag_enter(l.left, 510., true);
+        assert_eq!(d.incoming, Some(0));
+        d.drag_end();
+        for _ in 0..3 {
+            d.depart(0, false);
+        }
+        assert_eq!(d.pins[0].name, "trash");
+        assert!(!d.movable(0));
+        d.drag_enter(512., 510., true);
+        assert_eq!(d.incoming, Some(0));
+        assert_eq!(d.preview_layout().0.centers.len(), 1);
     }
     #[test]
     fn external_drag_reveals_hidden_dock_until_exit() {
@@ -1178,6 +1187,11 @@ mod tests {
             minimized: false,
         };
         let l = d.layout();
+        let unmatched = Task {
+            id: "unknown".into(),
+            ..task.clone()
+        };
+        assert!(d.minimize_target(&l, &unmatched).is_none());
         let [x, y, w, h] = d.minimize_target(&l, &task).unwrap();
         assert!((x as f32 + w as f32 / 2. - l.centers[1]).abs() < 1.);
         assert!(y + h < HEIGHT as u32);
@@ -1268,10 +1282,10 @@ mod tests {
         d.reset();
         assert_eq!(frame(&mut d), 1.);
         d.prefs.motion = false;
-        d.pins.insert(2, pins::pin("dolphin", None).unwrap());
+        d.pins.insert(2, pins::pin("elisa", None).unwrap());
         d.reset();
         d.animate();
-        assert_eq!(d.shifts["dolphin"].scale(), 1.);
+        assert_eq!(d.shifts["elisa"].scale(), 1.);
     }
     #[test]
     fn position_interpolates_before_settling() {

@@ -68,7 +68,6 @@ pub fn pin(name: &str, desktop: Option<PathBuf>) -> Result<Pin> {
     let icon = field("Icon=").unwrap_or(name).to_string();
     let label = field("Name=")
         .unwrap_or(match name {
-            "start-here" => "KRunner",
             "trash" => "Trash",
             _ => name,
         })
@@ -99,8 +98,11 @@ pub fn pin(name: &str, desktop: Option<PathBuf>) -> Result<Pin> {
 }
 
 pub fn load() -> Result<Vec<Pin>> {
-    let args: Vec<_> = env::args_os().skip(1).collect();
-    let mut pins = vec![pin("start-here", None)?];
+    load_items(env::args_os().skip(1).collect())
+}
+
+fn load_items(args: Vec<std::ffi::OsString>) -> Result<Vec<Pin>> {
+    let mut pins = Vec::new();
     if args.is_empty() {
         for (name, ids) in [
             ("dolphin", "org.kde.dolphin"),
@@ -204,7 +206,7 @@ impl Pin {
                 c.arg("trash:/");
                 c
             }
-            None => Command::new("krunner"),
+            None => return,
         };
         std::thread::spawn(move || {
             if let Err(err) = cmd.status().and_then(|s| {
@@ -218,6 +220,13 @@ impl Pin {
             }
         });
     }
+}
+
+#[test]
+fn only_trash_is_built_in() {
+    let mut pins = load_items(Vec::new()).unwrap();
+    assert_eq!(pins.pop().unwrap().name, "trash");
+    assert!(pins.iter().all(|p| p.desktop.is_some()));
 }
 
 #[test]

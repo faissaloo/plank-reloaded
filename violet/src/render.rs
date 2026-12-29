@@ -24,20 +24,15 @@ pub struct Layout {
     pub centers: Vec<f32>,
 }
 impl Layout {
-    pub fn new(screen: i32, count: usize, size: u32) -> Self {
-        let natural = 82. * count as f32 + 98.;
+    pub fn new(screen: i32, count: usize, split: usize, size: u32) -> Self {
+        let natural = 82. * count as f32 + 74.;
         let scale = (screen as f32 / natural).min(size as f32 / 76.);
         let width = natural * scale;
         let left = (screen as f32 - width) * 0.5;
         let centers = (0..count)
             .map(|i| {
-                let gap = if i == 0 {
-                    0.
-                } else if i == count - 1 {
-                    48.
-                } else {
-                    24.
-                };
+                // One gap separates apps from bookmarks and Trash.
+                let gap = if i >= split { 24. } else { 0. };
                 left + (63. + 82. * i as f32 + gap) * scale
             })
             .collect();
@@ -207,7 +202,6 @@ impl Renderer {
             g.uniform_2_f32(uniform("viewport").as_ref(), width as f32, HEIGHT as f32);
             let rect = uniform("rect");
             let mode = uniform("mode");
-            let strength = uniform("strength");
             let quad = |kind, x, y, w, h| {
                 g.uniform_1_i32(mode.as_ref(), kind);
                 g.uniform_4_f32(rect.as_ref(), x, y, w, h);
@@ -226,9 +220,7 @@ impl Renderer {
                 let lip = (d.prefs.thickness as f32 * s).round();
                 let rise = lip - 6. * s;
                 quad(0, left, lip, shelf.width, 59. * s + rise * 0.10);
-                for x in [left + 110. * s, shelf.divider] {
-                    quad(3, x, rise + 10. * s, 12. * s, 42. * s);
-                }
+                quad(3, shelf.divider, rise + 10. * s, 12. * s, 42. * s);
                 let mag = d.prefs.zoom as f32 / 100.;
                 let extra = zoom.iter().sum::<f32>() * 76. * s * mag;
                 let mut shift = -extra / 2.;
@@ -278,7 +270,6 @@ impl Renderer {
                     let y = foot - pins[i].margin * size / 76.
                         + stretch * size * (0.5 - pins[i].margin / 76.);
                     g.bind_texture(gl::TEXTURE_2D, Some(self.icons[&pins[i].id()].texture));
-                    g.uniform_1_f32(strength.as_ref(), if i == 0 { 1.35 } else { 1. });
                     let y = y - size * (fit - 1.) * 0.5;
                     let size = size * fit;
                     if !detached {
@@ -339,7 +330,6 @@ impl Renderer {
                 if let Some((x, y, img)) = crate::ui::overlay(d) {
                     let (w, h) = img.dimensions();
                     let tex = crate::models::upload(g, img)?;
-                    g.uniform_1_f32(strength.as_ref(), 1.);
                     quad(6, x as f32, y as f32, w as f32, h as f32);
                     g.delete_texture(tex);
                 }
@@ -361,7 +351,7 @@ impl Drop for Renderer {
 #[test]
 fn layout() {
     for width in [360, 1280, 3840] {
-        let l = Layout::new(width, 12, 86);
+        let l = Layout::new(width, 12, 11, 86);
         assert!(l.left >= 0. && l.width <= width as f32);
         for (i, x) in l.centers.iter().enumerate() {
             assert_eq!(l.hit(*x as f64, (HEIGHT - 20) as f64), Some(i))

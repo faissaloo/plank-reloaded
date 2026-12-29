@@ -50,7 +50,7 @@ impl Dock {
         } else {
             self.pins.len() - 1
         };
-        self.incoming = Some(l.centers.partition_point(|&cx| cx < x).clamp(1, end));
+        self.incoming = Some(l.centers.partition_point(|&cx| cx < x).min(end));
         self.dirty = true;
     }
     pub fn drag_end(&mut self) {
@@ -112,7 +112,7 @@ impl Dock {
             slot = if pin.bookmark {
                 slot.clamp(split, self.pins.len() - 1)
             } else {
-                slot.clamp(1, split)
+                slot.min(split)
             };
             self.pins.insert(slot, pin);
             slot += 1;

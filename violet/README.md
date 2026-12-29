@@ -6,7 +6,7 @@ Violet is a Rust implementation of the bottom launcher in the Violet KDE concept
 
 ## Build and run
 
-Use a current stable Rust toolchain, EGL and OpenGL ES 3. The same binary chooses Wayland when a Wayland socket is advertised and X11 when only DISPLAY is available. Wayland requires libwayland-client, libwayland-egl and wlr-layer-shell. X11 needs a composited desktop with an ARGB visual and Shape. The menus use Hack or DejaVu Sans Mono. GIO launches desktop files. KRunner and Dolphin handle the launcher and trash.
+Use a current stable Rust toolchain, EGL and OpenGL ES 3. The same binary chooses Wayland when a Wayland socket is advertised and X11 when only DISPLAY is available. Wayland requires libwayland-client, libwayland-egl and wlr-layer-shell. X11 needs a composited desktop with an ARGB visual and Shape. The menus use Hack or DejaVu Sans Mono. GIO launches desktop files. Dolphin opens the trash.
 
 The settings window uses Qt 5.15. On Ubuntu, build with qtbase5-dev, qtdeclarative5-dev and libgl-dev. Install qml-module-qtquick-controls2, qml-module-qtquick-layouts, qml-module-qtquick-dialogs and qtwayland5 for the editor. Keep both Violet executables in the same directory.
 
@@ -25,7 +25,7 @@ The renderer is logged at startup. A name like llvmpipe indicates software rende
 
 * Click an icon to launch, focus or minimize it. Middle-click requests another launch. Right-click to pick a window, minimize, close, pin or unpin. X11 uses EWMH. Plasma Wayland requires the compositor to expose org_kde_plasma_window_management v13 or newer. Other Wayland sessions have launcher mode. Matching uses the desktop ID, its short name or StartupWMClass.
 * Drag a Plasma task button to the bottom edge, wait for the shelf to open and release in the gap to pin its launcher. A drag from the panel copies a reference and leaves the panel intact. The shelf expands to preview an insertion and contracts when a pin crosses the removal threshold. Moving back reverses the preview. New icons grow from the shelf with their reflections and shadows, then settle before auto-hide resumes. Reordering keeps the existing icons at full size.
-* Shelf → Minimize into dock is enabled by default. Violet publishes the app icon position, or its location on the bottom edge when hidden. Unmatched windows use the launcher’s Minimized windows menu. On X11, disabling the switch restores the latest panel target. On Plasma Wayland the compositor selects between panels.
+* Shelf → Minimize into dock is enabled by default. Violet publishes the app icon position, or its location on the bottom edge when hidden. Unmatched windows keep their system targets and remain available in the dock’s Minimized windows menu. On X11, disabling the switch restores the latest panel target. On Plasma Wayland the compositor selects between panels.
 * Drag pins to reorder. Release outside the shelf when the removal cue appears to unpin. The original file stays put. A running app can still appear until it exits. Drag the right divider vertically to resize.
 * Drop local desktop files, folders or documents from a file manager. Applications go before the divider. Files and folders go after it. Click a folder to browse its contents and subfolders. Middle-click opens it directly. File entries in stacks reveal their location in Dolphin. Dropping a file pins a reference without moving or launching it.
 * Right-click → Dock settings opens a separate window. Shelf pairs sliders with editable numbers for size, magnification, thickness, reflection and RGB. Type a hex colour or use the picker. The default is #42434C. Auto-hide slides the shelf out of view and back when the pointer touches the bottom edge.
@@ -45,9 +45,9 @@ The dock supports the [Live Icons v1 draft](live-icons/SPEC.md) with embedded ho
 
 ## Pins
 
-The silver launcher opens KRunner. The bin opens Dolphin at `trash:/`. Between them, installed applications are selected in the order in `src/pins.rs`. Some icons have alternative launchers, including Thunderbird for mail and VLC for music.
+The first slot is a regular application pin. Only Trash is fixed, at the right end. It opens Dolphin at `trash:/`. The default application order is in `src/pins.rs`. Some icons have alternative launchers, including Thunderbird for mail and VLC for music.
 
-To replace the middle pins, pass trusted Plank dockitem files in display order. Name each after a PNG in `assets`, excluding `start-here` and `trash`. For example, create `kate.dockitem` with
+To replace the application pins, pass trusted Plank dockitem files in display order. Name each after a PNG in `assets`, excluding `start-here` and `trash`. For example, create `kate.dockitem` with
 
 ```ini
 [PlankDockItemPreferences]
