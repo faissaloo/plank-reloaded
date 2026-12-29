@@ -262,21 +262,31 @@ Item {
                         id:list;anchors.fill:parent;clip:true;model:deck.rows
                         C.ScrollBar.vertical:C.ScrollBar {}
                         delegate:Rectangle {
-                            width:list.width-12;height:23
+                            width:list.width-16;height:34
                             property var song:root.library[modelData]||{}
                             color:modelData===root.state.index?"#443064":rowHit.containsMouse?"#34334b":index%2?"#1b1a29":root.ink
+                            readonly property string details:[song.artist,song.album].filter(Boolean).join("  /  ")
                             Readout {
-                                anchors {left:parent.left;leftMargin:5;right:parent.right;rightMargin:69;verticalCenter:parent.verticalCenter}
+                                anchors {left:parent.left;leftMargin:6;right:parent.right;rightMargin:70;verticalCenter:parent.verticalCenter;verticalCenterOffset:details?-7:0}
                                 color:modelData===root.state.index?root.amber:root.lcd
-                                text:(index+1)+". "+(song.artist?song.artist+" — ":"")+(song.title||"")
+                                font.family:"Noto Sans";font.pixelSize:13;font.bold:true
+                                text:song.title||""
+                            }
+                            Readout {
+                                anchors {left:parent.left;leftMargin:6;right:parent.right;rightMargin:70;bottom:parent.bottom;bottomMargin:2}
+                                color:"#b9b4ca";font.family:"Noto Sans";font.pixelSize:11
+                                text:details
                             }
                             Readout {anchors {right:parent.right;rightMargin:28;verticalCenter:parent.verticalCenter} text:root.time(song.duration)}
                             MouseArea {
                                 id:rowHit;anchors.fill:parent;anchors.rightMargin:26;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
+                                C.ToolTip.visible:containsMouse
+                                C.ToolTip.delay:400
+                                C.ToolTip.text:[song.title,song.artist,song.album].filter(Boolean).join("\n")
                                 onClicked:{root.send("track",modelData);if(deck.tab===1)root.send("dequeue",index)}
                             }
                             Key {
-                                anchors.right:parent.right;width:24;height:22
+                                anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;width:24;height:26
                                 label:deck.tab===1?"−":"+";hint:deck.tab===1?"Remove from queue":"Add to queue"
                                 onClicked:if(deck.tab===1)root.send("dequeue",index);else root.send("queue",modelData)
                             }
