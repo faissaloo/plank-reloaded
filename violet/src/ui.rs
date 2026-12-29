@@ -905,6 +905,7 @@ impl Dock {
                 let (height, pose) = launch_pose(&l.styles, t, intensity);
                 self.bounce = Some((i, height / 34.));
                 self.pose = pose;
+                self.launch_phase = t / duration;
                 self.dirty = true;
             } else {
                 self.launch = None;

@@ -20,10 +20,17 @@ fn main() -> Result<()> {
             println!("{}", dest.display());
         }
         [op, path] if op == "check" => {
-            let mesh = live_icons::read(path.as_ref())?;
+            let model = live_icons::load(path.as_ref())?;
+            for (event, duration) in model.rig.clips() {
+                println!("live.v1.{event} {duration:.3}s");
+            }
             println!(
                 "{} triangles",
-                mesh.iter().map(|m| m.indices.len() / 3).sum::<usize>()
+                model
+                    .meshes
+                    .iter()
+                    .map(|m| m.indices.len() / 3)
+                    .sum::<usize>()
             );
         }
         _ => anyhow::bail!(

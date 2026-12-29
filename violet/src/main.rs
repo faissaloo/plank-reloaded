@@ -48,6 +48,7 @@ struct Dock {
     last_frame: Option<std::time::Instant>,
     stack: Vec<(std::path::PathBuf, usize)>,
     pose: [f32; 4],
+    launch_phase: f32,
     bounce: Option<(usize, f32)>,
     inside: bool,
     dragged: bool,

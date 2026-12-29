@@ -2,11 +2,12 @@
 layout(location=0) in vec3 point;
 layout(location=1) in vec2 texcoord;
 uniform vec4 pose;
+uniform mat4 part;
 out vec2 uv;
 out vec3 position;
 mat2 rotation(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
 void main(){
-    vec3 p=point;
+    vec3 p=(part*vec4(point,1.)).xyz;
     // Stretch along the vertical axis, conserving volume across the other two.
     float stretch=1.+.38*pose.z;
     p.xz/=sqrt(stretch);

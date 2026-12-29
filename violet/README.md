@@ -35,9 +35,13 @@ The renderer is logged at startup. A name like llvmpipe indicates software rende
 
 Changes and pin order save automatically in `$XDG_CONFIG_HOME/violet-dock/settings.json`, normally under ~/.config. Earlier single-effect settings still load.
 
+## World Clock
+
+[Install the Plasma 5 widget](plasma/README.md) to display a configurable list of cities and local times with day differences and offsets from London.
+
 ## Live icons
 
-See [live-icons](live-icons/README.md) for the reusable Rust crate, GLB profile and installation commands. The dock loads installed models and renders poses into depth-buffered GPU textures for both the upright view and the reflection. It falls back to PNGs when no model is available. Mesh rotations and deformation require a model. Blender sources, generated models and application mappings are maintained in the separate Violet theme project.
+The dock supports the [Live Icons v1 draft](live-icons/SPEC.md) with embedded hover and launch animations. See [live-icons](live-icons/README.md) for the reusable Rust crate, GLB profile and installation commands. The dock loads installed models and renders poses into depth-buffered GPU textures for both the upright view and the reflection. It falls back to PNGs when no model is available. Mesh rotations and deformation require a model. Blender sources, generated models and application mappings are maintained in the separate Violet theme project.
 
 ## Pins
 

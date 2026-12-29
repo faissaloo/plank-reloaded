@@ -1,4 +1,6 @@
-//! XDG lookup and static glTF geometry for interactive, application-driven icons.
+//! XDG lookup and animated glTF geometry for interactive, application-driven icons.
+mod animation;
+pub use animation::Rig;
 use anyhow::{Context, Result, ensure};
 use glam::{Mat4, Vec3};
 use std::{
@@ -50,7 +52,15 @@ pub struct Mesh {
     pub texture: Option<image::RgbaImage>,
     pub color: [f32; 4],
 }
+pub struct Model {
+    pub meshes: Vec<Mesh>,
+    pub rig: Rig,
+}
 pub fn read(path: &Path) -> Result<Vec<Mesh>> {
+    Ok(load(path)?.meshes)
+}
+pub fn load(path: &Path) -> Result<Model> {
+    let mut rig = Rig::default();
     ensure!(
         fs::metadata(path)?.len() <= 32 * 1024 * 1024,
         "model exceeds 32 MiB"
@@ -62,18 +72,20 @@ pub fn read(path: &Path) -> Result<Vec<Mesh>> {
         .default_scene()
         .or_else(|| file.scenes().next())
         .context("no scene")?;
-    let mut stack: Vec<_> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
+    let mut stack: Vec<_> = scene.nodes().map(|n| (n, Mat4::IDENTITY, None)).collect();
     let mut parts = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = std::collections::HashMap::new();
     let mut total = 0;
     let mut pixels = 0;
-    while let Some((node, parent)) = stack.pop() {
+    while let Some((node, parent, parent_index)) = stack.pop() {
+        let index = seen.len();
         ensure!(
-            seen.insert(node.index()) && seen.len() <= 4096,
+            seen.insert(node.index(), index).is_none() && seen.len() <= 4096,
             "invalid node tree"
         );
         let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
-        stack.extend(node.children().map(|n| (n, world)));
+        rig.node(&node, parent_index, world);
+        stack.extend(node.children().map(|n| (n, world, Some(index))));
         let Some(mesh) = node.mesh() else { continue };
         for p in mesh.primitives() {
             ensure!(
@@ -129,6 +141,7 @@ pub fn read(path: &Path) -> Result<Vec<Mesh>> {
             } else {
                 None
             };
+            rig.part(index);
             parts.push(Mesh {
                 vertices,
                 indices,
@@ -138,8 +151,11 @@ pub fn read(path: &Path) -> Result<Vec<Mesh>> {
         }
     }
     ensure!(total > 0, "empty model");
+    rig.load(&file, bin, &seen)?;
     // Violet's baked projections already use a one-unit camera frame.
-    if file.as_json().asset.generator.as_deref() != Some("Violet Cycles projection") {
+    if rig.clips().next().is_none()
+        && file.as_json().asset.generator.as_deref() != Some("Violet Cycles projection")
+    {
         let mut min = Vec3::splat(f32::INFINITY);
         let mut max = -min;
         for v in parts.iter().flat_map(|m| &m.vertices) {
@@ -154,7 +170,7 @@ pub fn read(path: &Path) -> Result<Vec<Mesh>> {
             v[..3].copy_from_slice(&p.to_array());
         }
     }
-    Ok(parts)
+    Ok(Model { meshes: parts, rig })
 }
 #[test]
 fn names() {

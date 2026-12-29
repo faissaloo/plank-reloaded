@@ -182,7 +182,13 @@ impl Renderer {
                 angle[0] += zoom[i] * 0.20;
                 angle[1] += zoom[i] * 0.084;
             }
-            self.studio.pose(g, icon, angle)?;
+            let hover = if d.prefs.motion && d.hover == Some(i) {
+                zoom[i]
+            } else {
+                0.
+            };
+            let launch = d.bounce.filter(|b| b.0 == i).map(|_| d.launch_phase);
+            self.studio.pose(g, icon, angle, hover, launch)?;
         }
         unsafe {
             g.use_program(Some(self.program));

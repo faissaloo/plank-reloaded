@@ -19,7 +19,13 @@ pub struct Icon {
     pub texture: gl::Texture,
     pub surface: Option<gl::Texture>,
     parts: Vec<Part>,
-    pose: Option<[f32; 4]>,
+    rig: live_icons::Rig,
+    pose: Option<Pose>,
+}
+#[derive(Clone, Copy, PartialEq)]
+struct Pose {
+    angle: [f32; 4],
+    clip: Option<(&'static str, f32)>,
 }
 pub fn upload(g: &gl::Context, mut pixels: image::RgbaImage) -> Result<gl::Texture> {
     for p in pixels.pixels_mut() {
@@ -57,12 +63,14 @@ pub fn upload(g: &gl::Context, mut pixels: image::RgbaImage) -> Result<gl::Textu
 impl Icon {
     pub fn load(g: &gl::Context, pin: &Pin) -> Result<Self> {
         let mut parts = vec![];
+        let mut rig = live_icons::Rig::default();
         let theme = std::env::var("LIVE_ICON_THEME").unwrap_or_else(|_| "Violet".into());
         if let Some(path) = live_icons::find(&theme, &[&pin.icon, &pin.name, &pin.id()]) {
-            match live_icons::read(&path) {
+            match live_icons::load(&path) {
                 Err(e) => eprintln!("{}: {e}", path.display()),
-                Ok(meshes) => {
-                    for m in meshes {
+                Ok(model) => {
+                    rig = model.rig;
+                    for m in model.meshes {
                         unsafe {
                             let vao = g.create_vertex_array().map_err(anyhow::Error::msg)?;
                             g.bind_vertex_array(Some(vao));
@@ -124,6 +132,7 @@ impl Icon {
             },
             texture: upload(g, pixels)?,
             parts,
+            rig,
             pose: None,
         })
     }
@@ -162,8 +171,25 @@ impl Studio {
             Ok(Self { program, fbo })
         }
     }
-    pub fn pose(&self, g: &gl::Context, icon: &mut Icon, angle: [f32; 4]) -> Result<()> {
-        if icon.parts.is_empty() || icon.pose == Some(angle) {
+    pub fn pose(
+        &self,
+        g: &gl::Context,
+        icon: &mut Icon,
+        angle: [f32; 4],
+        hover: f32,
+        launch: Option<f32>,
+    ) -> Result<()> {
+        let clip = if let Some(t) = launch
+            && icon.rig.has("launch")
+        {
+            Some(("launch", t))
+        } else if hover > 0. && icon.rig.has("hover") {
+            Some(("hover", hover))
+        } else {
+            None
+        };
+        let pose = Pose { angle, clip };
+        if icon.parts.is_empty() || icon.pose == Some(pose) {
             return Ok(());
         }
         unsafe {
@@ -196,7 +222,14 @@ impl Studio {
                 g.get_uniform_location(self.program, "pose").as_ref(),
                 &angle,
             );
-            for p in &icon.parts {
+            let transforms = clip.and_then(|(name, t)| icon.rig.sample(name, t));
+            let location = g.get_uniform_location(self.program, "part");
+            const IDENTITY: [f32; 16] = [
+                1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+            ];
+            for (i, p) in icon.parts.iter().enumerate() {
+                let matrix = transforms.as_ref().map_or(&IDENTITY, |v| &v[i]);
+                g.uniform_matrix_4_f32_slice(location.as_ref(), false, matrix);
                 g.uniform_4_f32_slice(
                     g.get_uniform_location(self.program, "tint").as_ref(),
                     &p.color,
@@ -211,7 +244,7 @@ impl Studio {
             g.bind_framebuffer(gl::FRAMEBUFFER, None);
             g.bind_texture(gl::TEXTURE_2D, Some(icon.texture));
             g.generate_mipmap(gl::TEXTURE_2D);
-            icon.pose = Some(angle);
+            icon.pose = Some(pose);
         }
         Ok(())
     }
