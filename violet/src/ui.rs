@@ -3,6 +3,25 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, time::Instant};
 
+// Motion follows the pin identity across layout changes and drag previews.
+pub struct PinMotion {
+    pub x: f32,
+    pub lift: f32,
+    arrival: f32,
+}
+
+impl PinMotion {
+    pub fn scale(&self) -> f32 {
+        // Grow from the contact point, then settle gently after a 5% overshoot.
+        let smooth = |t: f32| t * t * (3. - 2. * t);
+        if self.arrival < 0.7 {
+            1.05 * smooth(self.arrival / 0.7)
+        } else {
+            1. + 0.05 * (1. - smooth((self.arrival - 0.7) / 0.3))
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Task {
     pub key: u32,
@@ -412,6 +431,7 @@ impl Dock {
             && self.menu.is_none()
             && self.launch.is_none()
             && self.departure.is_none()
+            && self.shifts.values().all(|m| m.arrival >= 1.)
     }
     pub fn region(&self) -> (i32, i32, i32, i32, i32) {
         let l = if self.incoming.is_some() {
@@ -911,16 +931,11 @@ impl Dock {
                 self.launch = None;
             }
         }
-        let goal = if self.hidden() { 1. } else { 0. };
-        let delta: f32 = goal - self.hidden_fraction;
-        if !self.prefs.motion || delta.abs() < 0.003 {
-            self.hidden_fraction = goal
-        } else {
-            self.hidden_fraction += delta.clamp(-dt / 0.20, dt / 0.25);
-            self.dirty = true;
-        }
         let (l, target) = self.preview_layout();
+        let initial = self.shelf.is_none();
+        let hidden = self.hidden();
         let shelf = self.shelf.get_or_insert(target);
+        let mut arriving = false;
         let mut approach = |v: &mut f32, goal: f32, tolerance: f32| {
             if !self.prefs.motion || (*v - goal).abs() < tolerance {
                 *v = goal
@@ -936,15 +951,39 @@ impl Dock {
             .retain(|id, _| self.pins.iter().any(|p| p.id() == *id));
         for (i, p) in self.pins.iter().enumerate() {
             let x = l.centers[i];
-            let (px, py) = self.shifts.entry(p.id()).or_insert((x, 0.));
-            if self.dragged && self.pressed == Some((i, 1)) {
-                *px = self.xy.0;
-                *py = (HEIGHT as f32 - self.xy.1 - 55. * l.scale)
+            let motion = self.shifts.entry(p.id()).or_insert(PinMotion {
+                x,
+                lift: 0.,
+                arrival: if initial || (p.transient && hidden) {
+                    1.
+                } else {
+                    0.
+                },
+            });
+            let held = self.dragged && self.pressed == Some((i, 1));
+            if !self.prefs.motion || held {
+                motion.arrival = 1.;
+            } else if motion.arrival < 1. {
+                motion.arrival = (motion.arrival + dt / 0.32).min(1.);
+                arriving |= motion.arrival < 1.;
+            }
+            if held {
+                motion.x = self.xy.0;
+                motion.lift = (HEIGHT as f32 - self.xy.1 - 55. * l.scale)
                     .clamp(0., HEIGHT as f32 - 110. * l.scale);
             } else {
-                approach(px, x, 0.45);
-                approach(py, 0., 0.45);
+                approach(&mut motion.x, x, 0.45);
+                approach(&mut motion.lift, 0., 0.45);
             }
+        }
+        self.dirty |= arriving;
+        let goal = if self.hidden() { 1. } else { 0. };
+        let delta: f32 = goal - self.hidden_fraction;
+        if !self.prefs.motion || delta.abs() < 0.003 {
+            self.hidden_fraction = goal
+        } else {
+            self.hidden_fraction += delta.clamp(-dt / 0.20, dt / 0.25);
+            self.dirty = true;
         }
         for (i, z) in self.zoom.iter_mut().enumerate() {
             let target = if self.menu.is_none() && !self.dragged && self.incoming.is_none() {
@@ -1195,6 +1234,46 @@ mod tests {
         assert!(d.departure.is_none());
     }
     #[test]
+    fn new_icons_grow_once_and_settle_even_after_a_drop_preview() {
+        let mut d = dock();
+        d.animate();
+        assert!(d.shifts.values().all(|m| m.scale() == 1.));
+        d.drag_enter(512., 510., true);
+        d.animate();
+        d.drag_end();
+        d.pins.insert(2, pins::pin("kcalc", None).unwrap());
+        d.reset();
+        let frame = |d: &mut Dock| {
+            d.last_frame = Some(Instant::now() - std::time::Duration::from_millis(16));
+            d.animate();
+            d.shifts["kcalc"].scale()
+        };
+        d.prefs.hide = true;
+        let first = frame(&mut d);
+        assert!(!d.hidden() && d.hidden_fraction == 0.);
+        assert!(first > 0. && first < 0.1 && d.dirty);
+        for _ in 0..8 {
+            frame(&mut d);
+        }
+        assert!((0.5..1.).contains(&d.shifts["kcalc"].scale()));
+        for _ in 0..5 {
+            frame(&mut d);
+        }
+        assert!(d.shifts["kcalc"].scale() > 1.);
+        for _ in 0..8 {
+            frame(&mut d);
+        }
+        assert!(d.hidden());
+        d.pins.swap(1, 2);
+        d.reset();
+        assert_eq!(frame(&mut d), 1.);
+        d.prefs.motion = false;
+        d.pins.insert(2, pins::pin("dolphin", None).unwrap());
+        d.reset();
+        d.animate();
+        assert_eq!(d.shifts["dolphin"].scale(), 1.);
+    }
+    #[test]
     fn position_interpolates_before_settling() {
         let mut d = dock();
         d.animate();
@@ -1204,7 +1283,7 @@ mod tests {
         d.motion(centers[2], 500.);
         d.last_frame = Some(Instant::now() - std::time::Duration::from_millis(16));
         d.animate();
-        let x = d.shifts["org.kde.konsole"].0;
+        let x = d.shifts["org.kde.konsole"].x;
         assert!(centers[1] < x && x < centers[2]);
     }
     #[test]

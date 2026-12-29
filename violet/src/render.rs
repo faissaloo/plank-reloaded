@@ -245,21 +245,29 @@ impl Renderer {
                     order.push(i);
                 }
                 for i in order {
-                    let (base, lift) = d.shifts[&pins[i].id()];
+                    let motion = &d.shifts[&pins[i].id()];
+                    let (base, lift) = (motion.x, motion.lift);
+                    let icon_scale = s * motion.scale();
                     let grow = zoom[i] * 76. * s * mag;
                     let x = base + (shift + grow * 0.5) * spread;
                     shift += grow;
                     let hop = d.bounce.filter(|b| b.0 == i).map_or(0., |b| b.1);
                     let detached = d.pressed == Some((i, 1)) && d.removing();
                     if !detached {
-                        quad(2, x - 40. * s, rise + 15. * s, 80. * s, 14. * s);
+                        quad(
+                            2,
+                            x - 40. * icon_scale,
+                            rise + 22. * s - 7. * icon_scale,
+                            80. * icon_scale,
+                            14. * icon_scale,
+                        );
                     }
                     let fit = if d.bounce.is_some_and(|b| b.0 == i) {
                         pose_fit(d.pose)
                     } else {
                         1.
                     };
-                    let size = 76. * s * (1. + zoom[i] * mag);
+                    let size = 76. * icon_scale * (1. + zoom[i] * mag);
                     let foot = lift + rise + (24. + 6. * zoom[i] + hop * 34.) * s;
                     // Correct for centre-based mesh scaling so jelly stretches from the foot.
                     let stretch = if d.bounce.is_some_and(|b| b.0 == i) {
@@ -278,7 +286,13 @@ impl Renderer {
                     }
                     quad(6, x - size / 2., y, size, size);
                     if !detached && d.tasks_for(i).next().is_some() {
-                        quad(4, x - 18. * s, lip, 36. * s, 12. * s)
+                        quad(
+                            4,
+                            x - 18. * icon_scale,
+                            lip,
+                            36. * icon_scale,
+                            12. * icon_scale,
+                        )
                     }
                 }
                 quad(1, left, 0., shelf.width, lip);

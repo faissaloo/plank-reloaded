@@ -54,7 +54,7 @@ struct Dock {
     dragged: bool,
     origin: (f32, f32),
     resize: Option<(f32, u32)>,
-    shifts: std::collections::HashMap<String, (f32, f32)>,
+    shifts: std::collections::HashMap<String, ui::PinMotion>,
     incoming: Option<usize>,
     external_drag: bool,
     offer: Option<(
