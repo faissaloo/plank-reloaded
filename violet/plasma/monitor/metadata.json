@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Authors": [{"Name": "Violet contributors"}],
+        "Id": "org.violet.monitor",
+        "Name": "Violet Monitor",
+        "Description": "System load, thermal sensors and live network traffic",
+        "Icon": "utilities-system-monitor",
+        "Category": "System Information",
+        "License": "GPL-3.0-or-later",
+        "Version": "0.1.0",
+        "ServiceTypes": ["Plasma/Applet"]
+    },
+    "X-Plasma-API": "declarativeappletscript",
+    "X-Plasma-MainScript": "ui/main.qml"
+}

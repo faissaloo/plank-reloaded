@@ -48,3 +48,13 @@ Use the gear to select the default output and input, preferred paired Bluetooth 
 The default policy keeps a separate fallback at 0% while headphones are active and zeros the output when switching away. You can also pause MPRIS players on the switch or keep system volume. The service remains active while the widget is closed. On a shared headphone and speaker sink, the service responds after PipeWire reports the port change, so a brief sound is possible. Applications pinned to specific devices may ignore the default.
 
 Run `/usr/bin/python3 -B test-audio.py` for isolated policy checks. To stop the guard, run `systemctl --user disable --now violet-audio.service`.
+
+## Violet Monitor
+
+Run `./install-monitor.sh` and add **Violet Monitor** from the Plasma 5 widget browser. Use the same Qt 5 build tools as Stereo. Runtime requirements are Linux, Python 3 and Plasma Quick Controls. Install python3-dbus for NetworkManager VPN detection, iputils-ping for optional gateway timing and plasma-systemmonitor for **Tasks ↗**. The sampler runs as the desktop user while the widget is open.
+
+The top graph shows system CPU load, RAM use excluding available memory and GPU load where supported. On Intel systems with RC6 counters, **GPU awake** measures time outside RC6 sleep. The small bars show logical CPU loads. **Top CPU** counts 100% per logical CPU. **Top RAM** sorts by resident memory, which can include shared pages. Missing readings show a dash. The first rate reading needs two samples.
+
+The lower graph shows receive and transmit rates on a shared automatic scale. The gear changes the interface, rate units and sample interval. Automatic selection prioritises the lowest-metric IPv4 default route. Both graphs retain 60 samples. **Network** shows interface counter totals, gateway, NetworkManager VPN status and IPv4 neighbours already in the ARP cache. Tunnel interface names provide an additional hint. This is a passive view, so it can miss devices and VPNs. Gateway ping is off by default and uses the selected IPv4 gateway when enabled.
+
+Run `/usr/bin/python3 -B test-monitor.py` to check route selection, loss of an adapter, rate calculations and GPU sleep accounting.
