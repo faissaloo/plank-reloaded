@@ -1,0 +1,31 @@
+--- a/libcore/View/Renderers/IconRenderer.vala
++++ b/libcore/View/Renderers/IconRenderer.vala
+@@ -114,7 +114,8 @@
+             string suffix = "";
+             bool is_drop_file = (file == drop_file);
+
+-            if (file.is_directory) {
++            if (file.is_directory && (file.thumbstate != Files.File.ThumbState.READY ||
++                is_drop_file || file.is_expanded || (flags & Gtk.CellRendererState.EXPANDED) > 0)) {
+                 var names = ((GLib.ThemedIcon) file.icon).get_names ();
+                 if (names.length > 0) {
+                     special_icon_name = names[0];
+--- a/src/View/DetailsColumn.vala
++++ b/src/View/DetailsColumn.vala
+@@ -55,13 +55,14 @@
+             right_margin = 12,
+         };
+
++        bool has_thumbnail = file.thumbstate == Files.File.ThumbState.READY;
+         Gdk.Pixbuf? ico_pix = file.get_icon_pixbuf (
+-            PREVIEW_SIZE, get_scale_factor (), Files.File.IconFlags.NONE
++            PREVIEW_SIZE, get_scale_factor (), has_thumbnail ? Files.File.IconFlags.USE_THUMBNAILS : Files.File.IconFlags.NONE
+         );
+
+         if (ico_pix != null) {
+             file_image.gicon = ico_pix;
+-            file_image.pixel_size = 48;
++            file_image.pixel_size = has_thumbnail ? PREVIEW_SIZE : 48;
+         }
+
+         // overwriting, yes, but easier on the boolean

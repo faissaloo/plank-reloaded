@@ -24,4 +24,4 @@ rustix={version="1", features=["event"]}
 live-icons = {path="live-icons"}
 fastrand = "2"
 [workspace]
-members=["live-icons","settings"]
+members=["live-icons","settings","thumbnails"]

@@ -1,0 +1,7 @@
+{
+    "KPlugin": {
+        "Name": "Violet 3D Models",
+        "MimeTypes": ["model/gltf-binary", "model/stl", "model/obj"]
+    },
+    "CacheThumbnail": true
+}
