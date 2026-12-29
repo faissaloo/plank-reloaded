@@ -83,4 +83,8 @@ Run `./install-codex.sh` with the Qt 5 build tools listed under Stereo, then add
 
 The widget shows each local thread whose latest turn is in progress and whose writer still holds its file lock. Each row includes a short ID and the elapsed turn time. Amber indicates three minutes without a recorded item update. A long command or a request for input can both produce a quiet interval.
 
+Click a row to open that thread in KDE’s default terminal. The default command is `codex resume` and the widget supplies the saved working directory with `--cd`. If the directory is missing, it uses your home directory. In settings, enter a custom command such as `codex --profile work resume` and press Save. Custom commands start in the saved directory. The full thread ID is always appended as a separate argument. Quote arguments containing spaces. Shell pipelines and redirections are not evaluated.
+
+Enable **Show idle and closed threads** for local history. Idle threads still have a writer but no active turn. Closed threads have no live writer. Inactive rows show time since the last update and appear below active rows, newest first. Use **Show more threads** for older entries. Archived threads stay hidden.
+
 The reader uses Linux `/proc/locks` and the Codex CLI 0.180 local formats under `CODEX_HOME` (default `~/.codex`). It opens `state_5.sqlite` and `thread_history_1.sqlite` read-only and queries metadata only. Remote sessions and versions using other storage formats may be unavailable.

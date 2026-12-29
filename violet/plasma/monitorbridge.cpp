@@ -50,8 +50,11 @@ public:
         request({action, value});
     }
 #elif defined(VIOLET_CODEX)
-    Q_INVOKABLE void poll() {
-        if (!pending) request({});
+    Q_INVOKABLE void poll(int limit) {
+        if (!pending) request({"poll", limit});
+    }
+    Q_INVOKABLE void resume(QString thread, QString command) {
+        request({"resume", thread, command});
     }
 #else
     Q_INVOKABLE void poll(QString adapter, bool latency, int detail) {

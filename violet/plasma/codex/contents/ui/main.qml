@@ -37,7 +37,20 @@ Item {
     }
     property string message:"Checking local sessions…"
     ListModel { id:threads }
-    function update(rows) {
+    property int active:0
+    property int limit:50
+    property bool more:false
+    property string notice:""
+    function refresh() {reader.poll(prefs.includeInactive?limit:0)}
+    function update(result) {
+        if(result && result.launch!==undefined) {
+            notice=result.launch
+            dismiss.restart()
+            return
+        }
+        active=result?result.active:0
+        more=!!(result && result.more)
+        var rows=result?result.rows:null
         message=rows?"No active turns":"Local Codex status unavailable"
         rows=rows||[]
         for(var i=0;i<rows.length;i++) threads.set(i,rows[i])
@@ -52,7 +65,8 @@ Item {
         onSample:root.update(JSON.parse(data))
         onFailed:root.update(null)
     }
-    Timer {running:true;repeat:true;triggeredOnStart:true;interval:1000*Math.max(1,prefs.seconds);onTriggered:reader.poll()}
+    Timer {id:dismiss;interval:4000;onTriggered:root.notice=""}
+    Timer {running:true;repeat:true;triggeredOnStart:true;interval:1000*Math.max(1,prefs.seconds);onTriggered:root.refresh()}
     Plasmoid.fullRepresentation:Rectangle {
         implicitWidth:416;implicitHeight:176
         Layout.minimumWidth:320;Layout.minimumHeight:112
@@ -62,7 +76,7 @@ Item {
             RowLayout {
                 Label {text:"V I O L E T   /   C O D E X";font.bold:true;font.pixelSize:10;color:lilac}
                 Rectangle {Layout.fillWidth:true;height:1;color:"#9683c1"}
-                Label {text:threads.count+" OPEN";color:mint;font.bold:true}
+                Label {text:root.active+" ACTIVE";color:mint;font.bold:true}
                 Key {
                     text:"⚙";implicitHeight:21;Layout.fillWidth:false;Layout.preferredWidth:34
                     Accessible.name:"Codex settings";lit:settings.visible
@@ -73,25 +87,47 @@ Item {
                 Layout.fillWidth:true;Layout.fillHeight:true;color:"#10101a";border.color:"#757185"
                 Label {anchors.centerIn:parent;visible:!threads.count;text:root.message;color:lilac}
                 ListView {
+                    id:list
+                    footer:Key {
+                        width:list.width;visible:root.more;height:visible?30:0;text:"Show more threads"
+                        onClicked:{root.limit+=50;root.refresh()}
+                    }
                     anchors.fill:parent;anchors.margins:2;clip:true;model:threads
                     boundsBehavior:Flickable.StopAtBounds
                     C.ScrollBar.vertical:C.ScrollBar {id:scroll}
-                    delegate:Item {
+                    delegate:Rectangle {
+                        id:entry
+                        color:hit.pressed?"#543481":hit.containsMouse||activeFocus?"#302646":"transparent"
+                        activeFocusOnTab:true
+                        Accessible.role:Accessible.Button
+                        Accessible.name:(prefs.names?model.name:model.short)+" "+model.status
+                        function open(thread) {reader.resume(thread,prefs.resumeCommand)}
+                        Accessible.onPressAction:open(model.threadId)
+                        Keys.onReturnPressed:open(model.threadId)
+                        Keys.onSpacePressed:open(model.threadId)
+                        MouseArea {
+                            id:hit;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
+                            property string pressedThread
+                            onPressed:pressedThread=model.threadId
+                            onClicked:entry.open(pressedThread)
+                        }
+                        readonly property bool running:model.status==="Active"
+                        readonly property color accent:running?(recent?mint:gold):lilac
                         width:ListView.view.width;height:44
                         readonly property bool recent:model.quiet<180
-                        Rectangle {x:4;y:7;width:3;height:30;color:recent?mint:gold}
+                        Rectangle {x:4;y:7;width:3;height:30;color:entry.accent}
                         ColumnLayout {
                             anchors.fill:parent;anchors.leftMargin:14;anchors.rightMargin:8+(scroll.size<1?scroll.width:0);spacing:0
                             RowLayout {
                                 Label {Layout.fillWidth:true;font.bold:true;font.pixelSize:13
                                     text:prefs.names?model.name:"Thread "+model.short}
-                                Label {text:root.duration(model.elapsed);color:recent?mint:gold}
+                                Label {text:root.duration(model.elapsed)+(entry.running?"":" ago");color:entry.accent}
                             }
                             RowLayout {
                                 Label {Layout.fillWidth:true;color:"#b4aeca";font.pixelSize:11
                                     text:(prefs.names&&model.project!==model.name?model.project+"  ·  ":"")+"#"+model.short}
-                                Label {font.pixelSize:11;color:recent?mint:gold
-                                    text:recent?"In progress":"Quiet for "+root.duration(model.quiet)}
+                                Label {font.pixelSize:11;color:entry.accent
+                                    text:!entry.running?model.status:recent?"In progress":"Quiet for "+root.duration(model.quiet)}
                             }
                         }
                         Rectangle {anchors.bottom:parent.bottom;width:parent.width;height:1;color:"#343341"}
@@ -99,11 +135,39 @@ Item {
                 }
             }
         }
+        Rectangle {
+            anchors.centerIn:parent;visible:root.notice!=="";color:"#343341";border.color:gold
+            width:alertLabel.width+24;height:34
+            Label {id:alertLabel;anchors.centerIn:parent;text:root.notice;color:gold}
+        }
         Window {
             id:settings;title:"Violet Codex · Settings";color:"#343341";flags:Qt.Dialog
-            width:360;height:150;minimumWidth:340;minimumHeight:150
+            width:400;height:304;minimumWidth:360;minimumHeight:300
+            onVisibleChanged:if(visible) command.text=prefs.resumeCommand
             ColumnLayout {
                 anchors.fill:parent;anchors.margins:14;spacing:10
+                Label {text:"Codex command";color:lilac;font.bold:true}
+                RowLayout {
+                    C.TextField {
+                        id:command;Layout.fillWidth:true;selectByMouse:true;color:mint
+                        font.family:"Hack";font.pixelSize:12;Accessible.name:"Codex command"
+                        background:Rectangle {color:"#10101a";border.color:command.activeFocus?lilac:"#858297"}
+                        onAccepted:if(save.enabled) save.clicked()
+                    }
+                    Key {id:save;Layout.fillWidth:false;Layout.preferredWidth:62;text:"Save"
+                        enabled:command.text.trim()!=="" && command.text.trim()!==prefs.resumeCommand
+                        opacity:enabled?1:0.55
+                        onClicked:prefs.resumeCommand=command.text.trim()}
+                }
+                Label {text:"The thread ID is appended automatically.";color:lilac}
+                Key {text:"Show idle and closed threads   "+(prefs.includeInactive?"ON":"OFF")
+                    lit:prefs.includeInactive
+                    onClicked:{
+                        prefs.includeInactive=!prefs.includeInactive
+                        root.limit=50
+                        list.positionViewAtBeginning()
+                        root.refresh()
+                    }}
                 Key {text:"Thread and project names   "+(prefs.names?"ON":"OFF");lit:prefs.names
                     onClicked:prefs.names=!prefs.names}
                 RowLayout {
